@@ -294,7 +294,7 @@ grep -r "动画混合" .
 
 ## 📄 许可证
 
-本教程正文采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 许可证，书内代码示例另以 MIT 许可证授权（许可见仓库 `LICENSE` 文件）。
+本教程正文采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 许可证（全文见 `LICENSE`）；书内代码示例（GDScript、C#、C++、GDShader 等）单独以 **MIT 许可证** 授权（全文见 `LICENSE-MIT`），方便读者在项目与商业开发中自由使用示例代码。
 
 - **共享**：您可以复制、分发和传播本教程
 - **演绎**：您可以改编本教程
