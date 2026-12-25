@@ -532,6 +532,7 @@ func _cleanup_workflow():
 func _create_workflow_file(path: String) -> void:
     var workflow_code := """
 @tool
+class_name Workflow
 extends Node
 
 var state_machine: StateMachine
@@ -544,9 +545,8 @@ func shutdown():
     if state_machine:
         state_machine.shutdown()
 
-# ⚠️ GDScript 4.x 的内部类必须把 extends 写在 class 名的同一行：
-#    class StateMachine extends RefCounted:
-#    另起一行写 extends 是 3.x 的旧写法，4.x 解析不了。
+# 内部类继承推荐写同一行 class StateMachine extends RefCounted:（紧凑清晰；
+#    4.7 解析器同样支持下一行首行 extends，并非 4.x 禁止换行写法）
 class StateMachine extends RefCounted:
 
     var current_state: String = "idle"
@@ -621,6 +621,7 @@ func _cleanup_custom_control():
 func _create_custom_control_file(path: String) -> void:
     var custom_control_code := """
 @tool
+class_name CustomControl
 extends Control
 
 func _ready():
@@ -1163,7 +1164,7 @@ func generate_template_report(template_name: String) -> Dictionary:
     return {
         "test_result": test_result,
         "documentation": doc,
-        "generated_at": Time.get_unix_time(),
+        "generated_at": Time.get_unix_time_from_system(),
     }
 ```
 

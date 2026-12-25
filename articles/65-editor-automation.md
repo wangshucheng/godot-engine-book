@@ -59,9 +59,21 @@ func _execute_tasks() -> void:
     _batch_import()
     _data_export()
 
+func _prefab_generation() -> void:
+    # 批量生成预制体任务（示例骨架）
+    pass
+
+func _batch_import() -> void:
+    # 批量导入资源任务（示例骨架）
+    pass
+
+func _data_export() -> void:
+    # 批量导出数据任务（示例骨架）
+    pass
+
 func _generate_report() -> void:
     var report := {
-        "timestamp": Time.get_unix_time(),
+        "timestamp": Time.get_unix_time_from_system(),
         "tasks_completed": 3,
         "success": true,
     }
@@ -435,7 +447,8 @@ func _check_script_errors(node: Node, errors: Array) -> void:
 
 func _check_performance_issues(node: Node, errors: Array) -> void:
     if node is MeshInstance3D:
-        var mesh := node.mesh
+        var mi := node as MeshInstance3D
+        var mesh := mi.mesh
         if mesh and mesh.get_surface_count() > 10:  # ⚠️ 示意数据（未附测试环境）
             errors.append("网格面数过多：%s" % node.get_path())
     for child in node.get_children():
@@ -814,7 +827,7 @@ func batch_export_json(scene: Node) -> bool:
 
 func generate_report() -> Dictionary:
     return {
-        "timestamp": Time.get_unix_time(),
+        "timestamp": Time.get_unix_time_from_system(),
         "scripts": {"total": scripts.size(), "names": scripts.keys()},
         "workflows": {"total": workflows.size(), "names": workflows.keys()},
         "tools": {"total": tools.size(), "names": tools.keys()},

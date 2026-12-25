@@ -113,21 +113,35 @@ if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
 **Input 类**提供统一的输入处理：
 
 ```gdscript
-# 键盘输入
-if Input.is_key_pressed(KEY_SPACE):
-    jump()
+extends Node
 
-# 鼠标输入
-if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-    shoot()
+func poll_device_inputs(event: InputEvent) -> void:
+	# 键盘输入
+	if Input.is_key_pressed(KEY_SPACE):
+		jump()
 
-# 游戏手柄
-if Input.is_joy_button_pressed(0, JOY_BUTTON_A):
-    action()
+	# 鼠标输入
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		shoot()
 
-# 触摸输入
-if Input.is_action_pressed("touch"):
-    var pos = Input.get_touch_position()
+	# 游戏手柄
+	if Input.is_joy_button_pressed(0, JOY_BUTTON_A):
+		action()
+
+	# 触摸输入：坐标来自 InputEventScreenTouch 事件本身，Input 单例没有 get_touch_position()
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		var pos := touch.position
+		print("触摸位置：", pos)
+
+func jump() -> void:
+	pass
+
+func shoot() -> void:
+	pass
+
+func action() -> void:
+	pass
 ```
 
 ---

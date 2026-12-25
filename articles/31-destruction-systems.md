@@ -215,259 +215,192 @@ func _on_body_entered(body):
 ### 2.1 基础物理碎裂
 
 ```gdscript
+extends Node3D
+
 # 创建物理碎裂效果
-func create_physics_destruction():
-    # 创建容器
-    var container = RigidBody3D.new()
-    container.mass = 1000
-    
-    # 创建刚体物体（将被破坏）
-    var object = RigidBody3D.new()
-    object.mass = 50
-    
-    # 创建碰撞形状
-    var shape = CollisionShape3D.new()
-    shape.shape = BoxShape3D.new()
-    shape.shape.size = Vector3(2, 2, 2)  # 2x2x2 箱体
-    object.add_child(shape)
-    
-    # 添加到容器
-    container.add_child(object)
-    
-    # 创建爆炸效果
-    var explosion = create_explosion_effect()
-    explosion.position = object.global_transform.origin
-    
-    # 创建碎片动画
-    var fragments = create_fragment_animation()
-    fragments.position = object.global_transform.origin
-    
-    # 添加到场景
-    add_child(container)
-    add_child(explosion)
-    add_child(fragments)
-    
-    # 碎裂函数
-    func trigger_destruction():
-        # 禁用物体碰撞
-        shape.collision_layer = 0
-        
-        # 创建碎片
-        var fragments = []
-        for i in range(8):
-            var fragment = RigidBody3D.new()
-            fragment.mass = 5
-            
-            var fragment_shape = CollisionShape3D.new()
-            fragment_shape.shape = BoxShape3D.new()
-            fragment_shape.shape.size = Vector3(0.2, 0.2, 0.2)  # 小立方体碎片
-            fragment.add_child(fragment_shape)
-            
-            # 设置碎片位置和速度
-            fragment.global_transform.origin = object.global_transform.origin + Vector3(
-                randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)
-            )
-            fragment.apply_impulse(Vector3(
-                randf_range(-20, 20), randf_range(10, 20), randf_range(-20, 20)
-            ))
-            
-            fragments.append(fragment)
-            container.add_child(fragment)
-        
-        # 移除原物体
-        container.remove_child(object)
-        object.queue_free()
-    
-    # 触发破坏
-    trigger_destruction()
-    
-    return container
+func create_physics_destruction() -> void:
+	var container := Node3D.new()
+	container.name = "DebrisContainer"
+	add_child(container)
+
+	var object := RigidBody3D.new()
+	object.name = "OriginalObject"
+	object.mass = 50.0
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.0, 2.0, 2.0)
+	var shape := CollisionShape3D.new()
+	shape.shape = box
+	object.add_child(shape)
+	container.add_child(object)
+	object.global_position = Vector3.ZERO
+
+	# collision_layer / collision_mask 属于刚体（CollisionObject3D），不属于 CollisionShape3D
+	object.collision_layer = 0
+	object.collision_mask = 0
+	var origin_pos := object.global_position
+
+	_spawn_fragments(origin_pos, container, false)
+	object.queue_free()
+
+func _spawn_fragments(origin_pos: Vector3, container: Node3D, connect_signals: bool) -> Array[RigidBody3D]:
+	var result: Array[RigidBody3D] = []
+	for i in range(8):
+		var fragment := RigidBody3D.new()
+		fragment.mass = 5.0
+		if connect_signals:
+			fragment.contact_monitor = true
+			fragment.max_contacts_reported = 4
+		var frag_box := BoxShape3D.new()
+		frag_box.size = Vector3(0.2, 0.2, 0.2)
+		var frag_shape := CollisionShape3D.new()
+		frag_shape.shape = frag_box
+		fragment.add_child(frag_shape)
+		fragment.add_to_group("fragments")
+		container.add_child(fragment)  # 先入树再改全局坐标，避免 !is_inside_tree 报错
+		fragment.global_position = origin_pos + Vector3(
+			randf_range(-1.0, 1.0), randf_range(0.0, 1.0), randf_range(-1.0, 1.0)
+		)
+		fragment.apply_central_impulse(Vector3(
+			randf_range(-20.0, 20.0), randf_range(10.0, 20.0), randf_range(-20.0, 20.0)
+		))
+		if connect_signals:
+			fragment.body_entered.connect(_on_fragment_body_entered)
+		result.append(fragment)
+	return result
+
+func _on_fragment_body_entered(_body: Node) -> void:
+	pass
 
 # 使用示例
-func _ready():
-    create_physics_destruction()
+func _ready() -> void:
+	create_physics_destruction()
 ```
 
 ### 2.2 碎片碰撞
 
 ```gdscript
+extends Node3D
+
 # 创建碎片碰撞效果
-func create_fragment_collision():
-    # 创建容器
-    var container = RigidBody3D.new()
-    container.mass = 1000
-    
-    # 创建原物体
-    var object = RigidBody3D.new()
-    object.mass = 50
-    
-    # 创建碰撞形状
-    var shape = CollisionShape3D.new()
-    shape.shape = BoxShape3D.new()
-    shape.shape.size = Vector3(2, 2, 2)
-    object.add_child(shape)
-    
-    # 添加到容器
-    container.add_child(object)
-    
-    # 创建爆炸效果
-    var explosion = create_explosion_effect()
-    explosion.position = object.global_transform.origin
-    
-    # 创建碎片动画
-    var fragments = create_fragment_animation()
-    fragments.position = object.global_transform.origin
-    
-    # 添加到场景
-    add_child(container)
-    add_child(explosion)
-    add_child(fragments)
-    
-    # 碎裂函数
-    func trigger_destruction():
-        # 禁用物体碰撞
-        shape.collision_layer = 0
-        
-        # 创建碎片
-        var fragments = []
-        for i in range(8):
-            var fragment = RigidBody3D.new()
-            fragment.mass = 5
-            
-            var fragment_shape = CollisionShape3D.new()
-            fragment_shape.shape = BoxShape3D.new()
-            fragment_shape.shape.size = Vector3(0.2, 0.2, 0.2)
-            fragment.add_child(fragment_shape)
-            
-            # 设置碎片位置和速度
-            fragment.global_transform.origin = object.global_transform.origin + Vector3(
-                randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)
-            )
-            fragment.apply_impulse(Vector3(
-                randf_range(-20, 20), randf_range(10, 20), randf_range(-20, 20)
-            ))
-            
-            fragments.append(fragment)
-            container.add_child(fragment)
-        
-        # 移除原物体
-        container.remove_child(object)
-        object.queue_free()
-    
-    # 触发破坏
-    trigger_destruction()
-    
-    # 碎片碰撞处理
-    func handle_fragment_collision(body):
-        if body is RigidBody3D:
-            var impact_force = body.linear_velocity.length() * body.mass
-            if impact_force > 10:  # 如果碎片碰撞力足够大
-                # 触发二次破坏
-                var secondary_explosion = create_explosion_effect()
-                secondary_explosion.position = body.global_transform.origin
-                add_child(secondary_explosion)
-    
-    # 连接碎片碰撞信号
-    for fragment in get_tree().get_nodes_in_group("fragments"):
-        fragment.shape.body_entered.connect(handle_fragment_collision)
-    
-    return container
+func create_fragment_collision() -> void:
+	var container := Node3D.new()
+	container.name = "DebrisContainer"
+	add_child(container)
+
+	var object := RigidBody3D.new()
+	object.name = "OriginalObject"
+	object.mass = 50.0
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.0, 2.0, 2.0)
+	var shape := CollisionShape3D.new()
+	shape.shape = box
+	object.add_child(shape)
+	container.add_child(object)
+	object.global_position = Vector3.ZERO
+
+	object.collision_layer = 0
+	object.collision_mask = 0
+	var origin_pos := object.global_position
+
+	_spawn_fragments(origin_pos, container)
+	object.queue_free()
+
+func _spawn_fragments(origin_pos: Vector3, container: Node3D) -> Array[RigidBody3D]:
+	var result: Array[RigidBody3D] = []
+	for i in range(8):
+		var fragment := RigidBody3D.new()
+		fragment.mass = 5.0
+		fragment.contact_monitor = true
+		fragment.max_contacts_reported = 4
+		var frag_box := BoxShape3D.new()
+		frag_box.size = Vector3(0.2, 0.2, 0.2)
+		var frag_shape := CollisionShape3D.new()
+		frag_shape.shape = frag_box
+		fragment.add_child(frag_shape)
+		fragment.add_to_group("fragments")
+		container.add_child(fragment)
+		fragment.global_position = origin_pos + Vector3(
+			randf_range(-1.0, 1.0), randf_range(0.0, 1.0), randf_range(-1.0, 1.0)
+		)
+		fragment.apply_central_impulse(Vector3(
+			randf_range(-20.0, 20.0), randf_range(10.0, 20.0), randf_range(-20.0, 20.0)
+		))
+		fragment.body_entered.connect(_on_fragment_body_entered)
+		result.append(fragment)
+	return result
+
+func _on_fragment_body_entered(body: Node) -> void:
+	if body is RigidBody3D:
+		var rb := body as RigidBody3D
+		var impact_force := rb.linear_velocity.length() * rb.mass
+		if impact_force > 10.0:
+			# 冲击动量超过阈值时触发二次破坏（示例打印阈值，可在此挂爆炸节点）
+			print("碎片二次冲击阈值触发：", impact_force)
 
 # 使用示例
-func _ready():
-    create_fragment_collision()
+func _ready() -> void:
+	create_fragment_collision()
 ```
 
 ### 2.3 碎片收集
 
 ```gdscript
-# 创建碎片收集系统
-func create_fragment_collection():
-    # 创建容器
-    var container = RigidBody3D.new()
-    container.mass = 1000
-    
-    # 创建原物体
-    var object = RigidBody3D.new()
-    object.mass = 50
-    
-    # 创建碰撞形状
-    var shape = CollisionShape3D.new()
-    shape.shape = BoxShape3D.new()
-    shape.shape.size = Vector3(2, 2, 2)
-    object.add_child(shape)
-    
-    # 添加到容器
-    container.add_child(object)
-    
-    # 创建爆炸效果
-    var explosion = create_explosion_effect()
-    explosion.position = object.global_transform.origin
-    
-    # 创建碎片动画
-    var fragments = create_fragment_animation()
-    fragments.position = object.global_transform.origin
-    
-    # 添加到场景
-    add_child(container)
-    add_child(explosion)
-    add_child(fragments)
-    
-    # 碎裂函数
-    func trigger_destruction():
-        # 禁用物体碰撞
-        shape.collision_layer = 0
-        
-        # 创建碎片
-        var fragments = []
-        for i in range(8):
-            var fragment = RigidBody3D.new()
-            fragment.mass = 5
-            
-            var fragment_shape = CollisionShape3D.new()
-            fragment_shape.shape = BoxShape3D.new()
-            fragment_shape.shape.size = Vector3(0.2, 0.2, 0.2)
-            fragment.add_child(fragment_shape)
-            
-            # 设置碎片位置和速度
-            fragment.global_transform.origin = object.global_transform.origin + Vector3(
-                randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)
-            )
-            fragment.apply_impulse(Vector3(
-                randf_range(-20, 20), randf_range(10, 20), randf_range(-20, 20)
-            ))
-            
-            fragments.append(fragment)
-            container.add_child(fragment)
-        
-        # 移除原物体
-        container.remove_child(object)
-        object.queue_free()
-    
-    # 触发破坏
-    trigger_destruction()
-    
-    # 碎片收集处理
-    func handle_fragment_collection(body):
-        if body is RigidBody3D:
-            var fragment = body
-            # 检查是否是碎片
-            if fragment.get_parent() is RigidBody3D:
-                # 计算分数
-                var score = fragment.mass * 10  # 每单位质量 10 分
-                print("收集碎片得分: ", score)
-                
-                # 移除碎片
-                fragment.queue_free()
-    
-    # 连接碎片收集信号
-    for fragment in get_tree().get_nodes_in_group("fragments"):
-        fragment.shape.body_entered.connect(handle_fragment_collection)
-    
-    return container
+extends Node3D
 
+# 创建碎片收集效果
+func create_fragment_collection() -> void:
+    var container := Node3D.new()
+    container.name = "DebrisContainer"
+    add_child(container)
+    var object := RigidBody3D.new()
+    object.name = "OriginalObject"
+    object.mass = 50.0
+    var box := BoxShape3D.new()
+    box.size = Vector3(2.0, 2.0, 2.0)
+    var shape := CollisionShape3D.new()
+    shape.shape = box
+    object.add_child(shape)
+    container.add_child(object)
+    object.global_position = Vector3.ZERO
+    object.collision_layer = 0
+    object.collision_mask = 0
+    var origin_pos := object.global_position
+    _spawn_fragments(origin_pos, container)
+    object.queue_free()
+
+
+func _spawn_fragments(origin_pos: Vector3, container: Node3D) -> Array[RigidBody3D]:
+    var result: Array[RigidBody3D] = []
+    for i in range(8):
+        var fragment := RigidBody3D.new()
+        fragment.mass = 5.0
+        fragment.contact_monitor = true
+        fragment.max_contacts_reported = 4
+        var frag_box := BoxShape3D.new()
+        frag_box.size = Vector3(0.2, 0.2, 0.2)
+        var frag_shape := CollisionShape3D.new()
+        frag_shape.shape = frag_box
+        fragment.add_child(frag_shape)
+        fragment.add_to_group("fragments")
+        container.add_child(fragment)
+        fragment.global_position = origin_pos + Vector3(
+            randf_range(-1.0, 1.0), randf_range(0.0, 1.0), randf_range(-1.0, 1.0)
+        )
+        fragment.apply_central_impulse(Vector3(
+            randf_range(-20.0, 20.0), randf_range(10.0, 20.0), randf_range(-20.0, 20.0)
+        ))
+        fragment.body_entered.connect(_on_fragment_body_entered)
+        result.append(fragment)
+    return result
+
+func _on_fragment_body_entered(body: Node) -> void:
+    if body is RigidBody3D:
+        var fragment := body as RigidBody3D
+        var score := fragment.mass * 10.0
+        print("收集碎片得分：", score)
+        fragment.queue_free()
 # 使用示例
-func _ready():
+func _ready() -> void:
     create_fragment_collection()
 ```
 
@@ -1035,93 +968,62 @@ func _process(delta):
 ### 6.2 碎片收集系统
 
 ```gdscript
-# 创建碎片收集系统
-func create_fragment_collection_system():
-    # 创建容器
-    var container = RigidBody3D.new()
-    container.mass = 1000
-    
-    # 创建原物体
-    var object = RigidBody3D.new()
-    object.mass = 50
-    
-    # 创建碰撞形状
-    var shape = CollisionShape3D.new()
-    shape.shape = BoxShape3D.new()
-    shape.shape.size = Vector3(2, 2, 2)
-    object.add_child(shape)
-    
-    # 添加到容器
-    container.add_child(object)
-    
-    # 创建爆炸效果
-    var explosion = create_explosion_effect()
-    explosion.position = object.global_transform.origin
-    
-    # 创建碎片动画
-    var fragments = create_fragment_animation()
-    fragments.position = object.global_transform.origin
-    
-    # 添加到场景
-    add_child(container)
-    add_child(explosion)
-    add_child(fragments)
-    
-    # 碎裂函数
-    func trigger_destruction():
-        # 禁用物体碰撞
-        shape.collision_layer = 0
-        
-        # 创建碎片
-        var fragments = []
-        for i in range(8):
-            var fragment = RigidBody3D.new()
-            fragment.mass = 5
-            
-            var fragment_shape = CollisionShape3D.new()
-            fragment_shape.shape = BoxShape3D.new()
-            fragment_shape.shape.size = Vector3(0.2, 0.2, 0.2)
-            fragment.add_child(fragment_shape)
-            
-            # 设置碎片位置和速度
-            fragment.global_transform.origin = object.global_transform.origin + Vector3(
-                randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)
-            )
-            fragment.apply_impulse(Vector3(
-                randf_range(-20, 20), randf_range(10, 20), randf_range(-20, 20)
-            ))
-            
-            fragments.append(fragment)
-            container.add_child(fragment)
-        
-        # 移除原物体
-        container.remove_child(object)
-        object.queue_free()
-    
-    # 触发破坏
-    trigger_destruction()
-    
-    # 碎片收集处理
-    func handle_fragment_collection(body):
-        if body is RigidBody3D:
-            var fragment = body
-            # 检查是否是碎片
-            if fragment.get_parent() is RigidBody3D:
-                # 计算分数
-                var score = fragment.mass * 10  # 每单位质量 10 分
-                print("收集碎片得分: ", score)
-                
-                # 移除碎片
-                fragment.queue_free()
-    
-    # 连接碎片收集信号
-    for fragment in get_tree().get_nodes_in_group("fragments"):
-        fragment.shape.body_entered.connect(handle_fragment_collection)
-    
-    return container
+extends Node3D
 
+# 创建碎片收集系统效果
+func create_fragment_collection_system() -> void:
+    var container := Node3D.new()
+    container.name = "DebrisContainer"
+    add_child(container)
+    var object := RigidBody3D.new()
+    object.name = "OriginalObject"
+    object.mass = 50.0
+    var box := BoxShape3D.new()
+    box.size = Vector3(2.0, 2.0, 2.0)
+    var shape := CollisionShape3D.new()
+    shape.shape = box
+    object.add_child(shape)
+    container.add_child(object)
+    object.global_position = Vector3.ZERO
+    object.collision_layer = 0
+    object.collision_mask = 0
+    var origin_pos := object.global_position
+    _spawn_fragments(origin_pos, container)
+    object.queue_free()
+
+
+func _spawn_fragments(origin_pos: Vector3, container: Node3D) -> Array[RigidBody3D]:
+    var result: Array[RigidBody3D] = []
+    for i in range(8):
+        var fragment := RigidBody3D.new()
+        fragment.mass = 5.0
+        fragment.contact_monitor = true
+        fragment.max_contacts_reported = 4
+        var frag_box := BoxShape3D.new()
+        frag_box.size = Vector3(0.2, 0.2, 0.2)
+        var frag_shape := CollisionShape3D.new()
+        frag_shape.shape = frag_box
+        fragment.add_child(frag_shape)
+        fragment.add_to_group("fragments")
+        container.add_child(fragment)
+        fragment.global_position = origin_pos + Vector3(
+            randf_range(-1.0, 1.0), randf_range(0.0, 1.0), randf_range(-1.0, 1.0)
+        )
+        fragment.apply_central_impulse(Vector3(
+            randf_range(-20.0, 20.0), randf_range(10.0, 20.0), randf_range(-20.0, 20.0)
+        ))
+        fragment.body_entered.connect(_on_fragment_body_entered)
+        result.append(fragment)
+    return result
+
+func _on_fragment_body_entered(body: Node) -> void:
+    if body is RigidBody3D:
+        var fragment := body as RigidBody3D
+        var score := fragment.mass * 10.0
+        print("收集碎片得分：", score)
+        fragment.queue_free()
 # 使用示例
-func _ready():
+func _ready() -> void:
     create_fragment_collection_system()
 ```
 

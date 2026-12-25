@@ -984,7 +984,7 @@ func _add_repository_to_manager(repo: Dictionary):
     # 而不是靠名字查找（编辑器没有「按名字获取插件实例」的 API）
     var manager: Node = get_node_or_null("/root/PluginManagerBridge")
     if manager and manager.has_method("add_repository"):
-        manager.add_repository(repo)
+        manager.call("add_repository", repo)  # 变量静态类型是 Node，用 call 调用自定义方法
 ```
 
 > **机制说明**：AssetLib 的搜索/下载是**编辑器内建功能**

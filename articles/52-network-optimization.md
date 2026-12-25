@@ -855,7 +855,7 @@ func _update_interest_levels():
             var interest = _calculate_interest(object, camera_pos, camera_dir)
             interested_objects[object] = interest
 
-func _calculate_interest(object: Node, camera_pos: Vector3, camera_dir: Vector3) -> float:
+func _calculate_interest(object: Node3D, camera_pos: Vector3, camera_dir: Vector3) -> float:
     # 计算兴趣等级（0-1）
     var object_pos = object.global_transform.origin
     var to_object = object_pos - camera_pos

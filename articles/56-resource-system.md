@@ -707,9 +707,13 @@ func _ready():
 func load_game_resource(path: String):
     return resource_manager.load_resource(path)
 
-func preload_game_resources(paths: Array):
-    preloader.preload_paths = paths
-    preloader.preload_all()
+func preload_game_resources(paths: Array) -> void:
+    # ResourcePreloader 按「名称 -> Resource」成对保存：add_resource(name, resource)，没有 preload_paths/preload_all()
+    for path in paths:
+        var p_str := String(path)
+        var res := load(p_str)
+        if res:
+            preloader.add_resource(StringName(p_str), res)
 
 func get_cached_resource(path: String):
     return cache.get_cached(path)

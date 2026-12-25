@@ -61,7 +61,7 @@
 动画曲线结构:
 ┌─────────────────────────────────────────────────────────────┐
 │  Animation                                                  │
-│   ├── track 0 (TYPE_TRANSFORM_3D)                           │
+│   ├── track 0 (TYPE_POSITION_3D)                            │
 │   │      ├── key 0 @ 0.0s                                   │
 │   │      ├── key 1 @ 1.0s                                   │
 │   │      └── key 2 @ 2.0s                                   │
@@ -117,17 +117,17 @@ func create_animation(anim_name: String):
     var animation := Animation.new()
     
     # 添加轨道
-    var track_idx := animation.add_track(Animation.TYPE_TRANSFORM_3D)
+    var track_idx := animation.add_track(Animation.TYPE_VALUE)
     # track_set_path 的第二个参数类型是 NodePath；
     # 路径形如 "节点路径:属性名"（或 "节点路径:骨骼名"）
     animation.track_set_path(track_idx, NodePath("MeshInstance3D:position"))
     
-    # 3D 变换轨道的关键帧值固定是 [位置, 旋转(四元数), 缩放] 三元组，
-    # 不是 Transform3D。
-    animation.track_insert_key(track_idx, 0.0, [Vector3(0, 0, 0), Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 1.0, [Vector3(1, 0, 0), Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 2.0, [Vector3(1, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 3.0, [Vector3(0, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
+    # 驱动属性用 TYPE_VALUE：关键帧值就是属性本身的类型（position 对应 Vector3）
+    # Godot 4 中位置/旋转/缩放分属独立轨道，TYPE_VALUE 直接存属性值 Vector3。
+    animation.track_insert_key(track_idx, 0.0, Vector3(0, 0, 0))
+    animation.track_insert_key(track_idx, 1.0, Vector3(1, 0, 0))
+    animation.track_insert_key(track_idx, 2.0, Vector3(1, 1, 0))
+    animation.track_insert_key(track_idx, 3.0, Vector3(0, 1, 0))
     
     # 设置动画循环
     animation.loop_mode = Animation.LOOP_LINEAR
@@ -140,7 +140,7 @@ func create_animation(anim_name: String):
         animation_player.add_animation_library("", lib)
     lib.add_animation(StringName(anim_name), animation)
 
-func edit_keyframe(time: float, value: Array):
+func edit_keyframe(time: float, value: Vector3):
     # 编辑关键帧
     if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
@@ -253,15 +253,15 @@ func create_animation(anim_name: String):
     var animation := Animation.new()
     
     # 添加轨道
-    var track_idx := animation.add_track(Animation.TYPE_TRANSFORM_3D)
+    var track_idx := animation.add_track(Animation.TYPE_VALUE)
     animation.track_set_path(track_idx, NodePath("MeshInstance3D:position"))
     
     # 添加关键帧
-    animation.track_insert_key(track_idx, 0.0, [Vector3.ZERO, Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 0.5, [Vector3(1, 0, 0), Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 1.0, [Vector3(1, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 1.5, [Vector3(0, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 2.0, [Vector3.ZERO, Quaternion.IDENTITY, Vector3.ONE])
+    animation.track_insert_key(track_idx, 0.0, Vector3.ZERO)
+    animation.track_insert_key(track_idx, 0.5, Vector3(1, 0, 0))
+    animation.track_insert_key(track_idx, 1.0, Vector3(1, 1, 0))
+    animation.track_insert_key(track_idx, 1.5, Vector3(0, 1, 0))
+    animation.track_insert_key(track_idx, 2.0, Vector3.ZERO)
     
     # 设置动画循环
     animation.loop_mode = Animation.LOOP_LINEAR
@@ -314,19 +314,20 @@ func create_curve():
     curve = Curve.new()
     
     # 添加点
-    curve.add_point(0.0, 0.0)
-    curve.add_point(0.5, 0.8)
-    curve.add_point(1.0, 1.0)
+    curve.add_point(Vector2(0.0, 0.0))
+    curve.add_point(Vector2(0.5, 0.8))
+    curve.add_point(Vector2(1.0, 1.0))
     
-    # 设置点属性（切线的水平 / 垂直长度）
-    curve.set_point_out(0, 0.5)
-    curve.set_point_in(1, 0.5)
-    curve.set_point_out(1, 0.5)
+    # 设置点的左右切线斜率（left/right_tangent）
+    curve.set_point_right_tangent(0, 0.5)
+    curve.set_point_left_tangent(1, 0.5)
+    curve.set_point_right_tangent(1, 0.5)
 
 func edit_curve_point(point_index: int, time: float, value: float):
     # 编辑曲线点
     if curve:
-        curve.set_point_position(point_index, Vector2(time, value))
+        curve.set_point_offset(point_index, time)
+        curve.set_point_value(point_index, value)
 
 func remove_curve_point(point_index: int):
     # 移除曲线点
@@ -363,17 +364,18 @@ func _process(_delta):
 func set_point_position(index: int, time: float, value: float):
     # 设置点位置
     if curve:
-        curve.set_point_position(index, Vector2(time, value))
+        curve.set_point_offset(index, time)
+        curve.set_point_value(index, value)
 
 func set_point_out(index: int, value: float):
     # 设置点输出切线
     if curve:
-        curve.set_point_out(index, value)
+        curve.set_point_right_tangent(index, value)
 
 func set_point_in(index: int, value: float):
     # 设置点输入切线
     if curve:
-        curve.set_point_in(index, value)
+        curve.set_point_left_tangent(index, value)
 
 func set_tangent_mode(mode: int):
     # 设置切线模式。Curve 没有全局的 `tangent_mode` 属性，
@@ -413,9 +415,9 @@ func _ready():
         if animation:
             # 创建曲线
             curve = Curve.new()
-            curve.add_point(0.0, 0.0)
-            curve.add_point(0.5, 0.8)
-            curve.add_point(1.0, 1.0)
+            curve.add_point(Vector2(0.0, 0.0))
+            curve.add_point(Vector2(0.5, 0.8))
+            curve.add_point(Vector2(1.0, 1.0))
 
 func _process(delta):
     # 更新曲线调整器
@@ -425,7 +427,7 @@ func _process(delta):
 func edit_curve(time: float, value: float):
     # 编辑曲线
     if curve:
-        curve.add_point(time, value)
+        curve.add_point(Vector2(time, value))
 
 func remove_curve(time: float):
     # 移除曲线点。Curve 没有 `remove_point_at_time()`，
@@ -634,6 +636,8 @@ func set_preview_time(time: float):
 # 关键帧优化
 class_name KeyframeOptimizer
 
+extends Node
+
 @export var max_keyframes: int = 100
 
 func optimize_animation(animation: Animation):
@@ -657,6 +661,8 @@ func optimize_animation(animation: Animation):
 # 曲线优化
 class_name CurveOptimizer
 
+extends Node
+
 @export var max_points: int = 50
 
 func optimize_curve(curve: Curve):
@@ -677,6 +683,8 @@ func optimize_curve(curve: Curve):
 ```gdscript
 # 动画预览优化
 class_name AnimationPreviewOptimizer
+
+extends Node
 
 @export var preview_quality: int = 1  # 1=低质量, 2=中等质量, 3=高质量
 
@@ -717,23 +725,23 @@ func _ready():
         create_animation(animation_name)
     
     if curve:
-        curve.add_point(0.0, 0.0)
-        curve.add_point(0.5, 0.8)
-        curve.add_point(1.0, 1.0)
+        curve.add_point(Vector2(0.0, 0.0))
+        curve.add_point(Vector2(0.5, 0.8))
+        curve.add_point(Vector2(1.0, 1.0))
 
 func create_animation(anim_name: String):
     # 创建动画
     var animation = Animation.new()
     
     # 添加轨道
-    var track_idx = animation.add_track(Animation.TYPE_TRANSFORM_3D)
+    var track_idx = animation.add_track(Animation.TYPE_VALUE)
     animation.track_set_path(track_idx, NodePath("MeshInstance3D:position"))
     
     # 添加关键帧
-    animation.track_insert_key(track_idx, 0.0, [Vector3.ZERO, Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 1.0, [Vector3(1, 0, 0), Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 2.0, [Vector3(1, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 3.0, [Vector3(0, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
+    animation.track_insert_key(track_idx, 0.0, Vector3.ZERO)
+    animation.track_insert_key(track_idx, 1.0, Vector3(1, 0, 0))
+    animation.track_insert_key(track_idx, 2.0, Vector3(1, 1, 0))
+    animation.track_insert_key(track_idx, 3.0, Vector3(0, 1, 0))
     
     # 设置动画循环
     animation.loop_mode = Animation.LOOP_LINEAR
@@ -745,7 +753,7 @@ func create_animation(anim_name: String):
         animation_player.add_animation_library("", lib)
     lib.add_animation(StringName(anim_name), animation)
 
-func edit_animation(time: float, value: Array):
+func edit_animation(time: float, value: Vector3):
     # 编辑动画
     if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
@@ -756,7 +764,7 @@ func edit_animation(time: float, value: Array):
 func edit_curve(time: float, value: float):
     # 编辑曲线
     if curve:
-        curve.add_point(time, value)
+        curve.add_point(Vector2(time, value))
 ```
 
 ### 6.2 高级动画曲线编辑器系统
@@ -780,9 +788,9 @@ func _ready():
         create_animation(animation_name)
     
     if curve:
-        curve.add_point(0.0, 0.0)
-        curve.add_point(0.5, 0.8)
-        curve.add_point(1.0, 1.0)
+        curve.add_point(Vector2(0.0, 0.0))
+        curve.add_point(Vector2(0.5, 0.8))
+        curve.add_point(Vector2(1.0, 1.0))
     
     if keyframe_editor:
         keyframe_editor.animation_player = animation_player
@@ -800,14 +808,14 @@ func create_animation(anim_name: String):
     var animation = Animation.new()
     
     # 添加轨道
-    var track_idx = animation.add_track(Animation.TYPE_TRANSFORM_3D)
+    var track_idx = animation.add_track(Animation.TYPE_VALUE)
     animation.track_set_path(track_idx, NodePath("MeshInstance3D:position"))
     
     # 添加关键帧
-    animation.track_insert_key(track_idx, 0.0, [Vector3.ZERO, Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 1.0, [Vector3(1, 0, 0), Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 2.0, [Vector3(1, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
-    animation.track_insert_key(track_idx, 3.0, [Vector3(0, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
+    animation.track_insert_key(track_idx, 0.0, Vector3.ZERO)
+    animation.track_insert_key(track_idx, 1.0, Vector3(1, 0, 0))
+    animation.track_insert_key(track_idx, 2.0, Vector3(1, 1, 0))
+    animation.track_insert_key(track_idx, 3.0, Vector3(0, 1, 0))
     
     # 设置动画循环
     animation.loop_mode = Animation.LOOP_LINEAR
@@ -819,7 +827,7 @@ func create_animation(anim_name: String):
         animation_player.add_animation_library("", lib)
     lib.add_animation(StringName(anim_name), animation)
 
-func edit_animation(time: float, value: Array):
+func edit_animation(time: float, value: Vector3):
     # 编辑动画
     if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
@@ -830,7 +838,7 @@ func edit_animation(time: float, value: Array):
 func edit_curve(time: float, value: float):
     # 编辑曲线
     if curve:
-        curve.add_point(time, value)
+        curve.add_point(Vector2(time, value))
 
 func play_preview():
     # 播放预览
@@ -863,10 +871,10 @@ extends Node3D
 func _ready():
     # 设置完整动画曲线编辑器系统
     if basic_system:
-        basic_system.edit_animation(0.0, [Vector3.ZERO, Quaternion.IDENTITY, Vector3.ONE])
+        basic_system.edit_animation(0.0, Vector3.ZERO)
     
     if advanced_system:
-        advanced_system.edit_animation(0.0, [Vector3.ZERO, Quaternion.IDENTITY, Vector3.ONE])
+        advanced_system.edit_animation(0.0, Vector3(1, 0, 0))
     
     if keyframe_optimizer and animation_player:
         if animation_player.has_animation("walk"):

@@ -521,28 +521,28 @@ class_name CharacterAnimationCache
 var _libraries: Dictionary = {}
 
 func get_library(key: StringName) -> AnimationLibrary:
-    if _libraries.has(key):
-        return _libraries[key]
+	if _libraries.has(key):
+		return _libraries[key]
 
-    var lib := AnimationLibrary.new()
-    for anim_name in [&"idle", &"walk", &"run"]:
-        var anim := Animation.new()
-        anim.length = 1.0
+	var lib := AnimationLibrary.new()
+	for anim_name in [&"idle", &"walk", &"run"]:
+		var anim := Animation.new()
+		anim.length = 1.0
 
-        # 一条 TYPE_TRANSFORM_3D 轨道即可同时驱动位置 / 旋转 / 缩放；
-        # 不存在 TRANSFORM_3D、ROTATION、SCALE 三种并列的轨道类型。
-        var track_idx := anim.add_track(Animation.TYPE_TRANSFORM_3D)
-        anim.track_set_path(track_idx, NodePath("Skeleton3D:Root"))
-        anim.track_insert_key(track_idx, 0.0, [Vector3.ZERO, Quaternion.IDENTITY, Vector3.ONE])
-        anim.track_insert_key(track_idx, 1.0, [Vector3(0, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
+		# Godot 4 中 3D 位置、旋转、缩放是三种独立轨道（TYPE_POSITION_3D / TYPE_ROTATION_3D / TYPE_SCALE_3D），
+		# 不存在合并的 TYPE_TRANSFORM_3D；这里用骨骼位置轨道演示缓存合成：
+		var track_idx := anim.add_track(Animation.TYPE_POSITION_3D)
+		anim.track_set_path(track_idx, NodePath("Skeleton3D:Root"))
+		anim.position_track_insert_key(track_idx, 0.0, Vector3.ZERO)
+		anim.position_track_insert_key(track_idx, 1.0, Vector3(0, 1, 0))
 
-        lib.add_animation(anim_name, anim)
+		lib.add_animation(anim_name, anim)
 
-    _libraries[key] = lib
-    return lib
+	_libraries[key] = lib
+	return lib
 
 func clear_cache() -> void:
-    _libraries.clear()
+	_libraries.clear()
 ```
 
 ### 5.2 角色动画LOD
@@ -1162,6 +1162,10 @@ func _enable_all_features():
 
 func _disable_ik():
     # 禁用 IK
+    pass
+
+func _disable_expressions():
+    # 关闭表情/面部动画轨道（LOD 降级）
     pass
 
 func _simplify_blend_tree():

@@ -130,11 +130,12 @@ static func compress_animation(anim: Animation, threshold: float = 0.001) -> Ani
     var compressed = anim.duplicate()
     
     for track_idx in range(anim.get_track_count()):
-        var track = anim.get_track(track_idx)
+        # Animation 没有 get_track(idx) 返回轨道对象：用 track_get_type(idx) 查询轨道类型
+        var track_type := anim.track_get_type(track_idx)
         
-        if track.type == Animation.TYPE_VALUE:
+        if track_type == Animation.TYPE_VALUE:
             _compress_value_track(compressed, track_idx, threshold)
-        elif track.type == Animation.TYPE_ROTATION:
+        elif track_type == Animation.TYPE_ROTATION_3D:
             _compress_rotation_track(compressed, track_idx, threshold)
     
     return compressed
@@ -151,7 +152,7 @@ static func _compress_value_track(anim: Animation, track_idx: int, threshold: fl
     for i in range(1, key_count - 1):
         var prev_key = anim.track_get_key_value(track_idx, i - 1)
         var curr_key = anim.track_get_key_value(track_idx, i)
-        var next_key = anim.track_get_key_key(track_idx, i + 1)
+        var next_key = anim.track_get_key_value(track_idx, i + 1)
         
         # 线性插值误差检测
         var interpolated = prev_key.lerp(next_key, 0.5)
@@ -169,9 +170,9 @@ func load_and_compress_animation(path: String):
     var anim = load(path) as Animation
     var compressed = AnimationKeyframeCompressor.compress_animation(anim, 0.001)
     
-    print("Original keys: ", anim.get_track_key_count(0))
-    print("Compressed keys: ", compressed.get_track_key_count(0))
-    print("Compression ratio: ", (1.0 - float(compressed.get_track_key_count(0)) / anim.get_track_key_count(0)) * 100, "%")
+    print("Original keys: ", anim.track_get_key_count(0))
+    print("Compressed keys: ", compressed.track_get_key_count(0))
+    print("Compression ratio: ", (1.0 - float(compressed.track_get_key_count(0)) / anim.track_get_key_count(0)) * 100, "%")
 ```
 
 ### 2.2 骨骼数据量化

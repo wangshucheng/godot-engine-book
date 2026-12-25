@@ -563,49 +563,14 @@ static func calculate_contact_point(face: Dictionary,
 ### 2.2 创建碰撞形状
 
 ```gdscript
-# 盒体碰撞
-func create_box_collision(size: Vector3) -> CollisionShape3D:
-    var collision = CollisionShape3D.new()
-    collision.shape = BoxShape3D.new()
-    collision.shape.size = size
-    return collision
-
-# 球体碰撞
-func create_sphere_collision(radius: float) -> CollisionShape3D:
-    var collision = CollisionShape3D.new()
-    collision.shape = SphereShape3D.new()
-    collision.shape.radius = radius
-    return collision
-
-# 胶囊体碰撞
-func create_capsule_collision(radius: float, height: float) -> CollisionShape3D:
-    var collision = CollisionShape3D.new()
-    collision.shape = CapsuleShape3D.new()
-    collision.shape.radius = radius
-    collision.shape.height = height
-    return collision
-
-# 圆柱体碰撞
-func create_cylinder_collision(radius: float, height: float) -> CollisionShape3D:
-    var collision = CollisionShape3D.new()
-    collision.shape = CylinderShape3D.new()
-    collision.shape.radius = radius
-    collision.shape.height = height
-    return collision
-
-# 凸多边形碰撞
-func create_convex_collision(points: PackedVector3Array) -> CollisionShape3D:
-    var collision = CollisionShape3D.new()
-    var shape = ConvexPolygonShape3D.new()
-    shape.points = points
-    return collision
-
 # 凹多边形碰撞（仅用于静态物体）
 func create_concave_collision(mesh: Mesh) -> CollisionShape3D:
-    var collision = CollisionShape3D.new()
-    var shape = ConcavePolygonShape3D.new()
-    shape.set_faces_from_mesh(mesh)
-    return collision
+	var collision := CollisionShape3D.new()
+	var shape := ConcavePolygonShape3D.new()
+	# ConcavePolygonShape3D 用 set_faces 接收面片顶点数组；Mesh.get_faces() 返回 PackedVector3Array
+	shape.set_faces(mesh.get_faces())
+	collision.shape = shape
+	return collision
 ```
 
 ### 2.3 复合碰撞形状
@@ -913,7 +878,7 @@ func _on_body_entered(other_body):
         _handle_enemy_collision(other_body)
 
 # 碰撞层过滤
-func should_collide_with(body: Node) -> bool:
+func should_collide_with(body: CollisionObject3D) -> bool:
     # 忽略特定层的物体
     if body.collision_layer & 0x00000020:  # 层 5
         return false

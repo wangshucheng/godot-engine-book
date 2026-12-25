@@ -133,20 +133,29 @@ def strip_comment(line: str) -> str:
     out = []
     in_str = False
     quote = ""
-    for ch in line:
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
         if in_str:
             out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(line[i + 1])
+                i += 2
+                continue
             if ch == quote:
                 in_str = False
+            i += 1
             continue
         if ch in "\"'":
             in_str = True
             quote = ch
             out.append(ch)
-            continue
-        if ch == "#":
+        elif ch == "#":
             break
-        out.append(ch)
+        else:
+            out.append(ch)
+        i += 1
     return "".join(out)
 
 
@@ -154,20 +163,30 @@ def strip_strings(line: str) -> str:
     out = []
     in_str = False
     quote = ""
-    for ch in line:
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
         if in_str:
+            if ch == "\\" and i + 1 < n:
+                out.append(" ")
+                out.append(" ")
+                i += 2
+                continue
             if ch == quote:
                 in_str = False
                 out.append(ch)
             else:
                 out.append(" ")
+            i += 1
             continue
         if ch in "\"'":
             in_str = True
             quote = ch
             out.append(ch)
-            continue
-        out.append(ch)
+        else:
+            out.append(ch)
+        i += 1
     return "".join(out)
 
 
@@ -224,6 +243,55 @@ def strip_code(code: str) -> str:
                 state = None
                 continue
         out.append("\n" if ch == "\n" else " ")
+        i += 1
+    return "".join(out)
+
+
+def strip_code_keep_strings(code: str) -> str:
+    """去掉注释（含多行字符串相邻行之间的注释处理），保留字符串字面量内容，支持三引号与转义。"""
+    out = []
+    i = 0
+    n = len(code)
+    state = None
+    while i < n:
+        ch = code[i]
+        if state is None:
+            if code.startswith('"""', i) or code.startswith("'''", i):
+                state = code[i:i + 3]
+                out.append(state)
+                i += 3
+                continue
+            if ch in "\"'":
+                state = ch
+                out.append(ch)
+                i += 1
+                continue
+            if ch == "#":
+                j = code.find("\n", i)
+                if j < 0:
+                    j = n
+                out.append(" " * (j - i))
+                i = j
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        if len(state) == 3:
+            if code.startswith(state, i):
+                out.append(state)
+                i += 3
+                state = None
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            out.append(code[i:i + 2])
+            i += 2
+            continue
+        out.append(ch)
+        if ch == state:
+            state = None
         i += 1
     return "".join(out)
 
@@ -469,19 +537,20 @@ FOR_RE = re.compile(r"^\s*for\s+([A-Za-z_]\w*)\s+in\b", re.M)
 def build_scope(code_blocks) -> Scope:
     sc = Scope()
     for _, code, _ in code_blocks:
-        for m in CLASS_RE.finditer(code):
+        clean = strip_code(code)
+        for m in CLASS_RE.finditer(clean):
             sc.classes.add(m.group(1))
-        for m in ENUM_RE.finditer(code):
+        for m in ENUM_RE.finditer(clean):
             sc.enums.add(m.group(1))
             for member in m.group(2).split(","):
-                member = member.split("#")[0].strip()
-                if member:
+                member = member.split("#")[0].split("=")[0].strip()
+                if member and re.match(r"^[A-Za-z_]\w*$", member):
                     sc.enum_members.add(member)
-        for m in FUNC_RE.finditer(code):
+        for m in FUNC_RE.finditer(clean):
             sc.funcs.add(m.group(1))
-        for m in re.finditer(r"^[ 	]*signal[ 	]+([A-Za-z_]\w*)", code, re.M):
+        for m in re.finditer(r"^[ \t]*signal[ \t]+([A-Za-z_]\w*)", clean, re.M):
             sc.signals.add(m.group(1))
-        for m in FUNC_FULL_RE.finditer(code):
+        for m in FUNC_FULL_RE.finditer(clean):
             sc.funcs.add(m.group(1))
             for raw_param in m.group(2).split(","):
                 raw_param = raw_param.split("=")[0]
@@ -489,7 +558,7 @@ def build_scope(code_blocks) -> Scope:
                 if part and re.match(r"^[A-Za-z_]\w*$", part):
                     sc.declared.add(part)
         for rx in (VAR_RE, CONST_RE, FOR_RE):
-            for m in rx.finditer(code):
+            for m in rx.finditer(clean):
                 sc.declared.add(m.group(1))
     return sc
 
@@ -600,72 +669,242 @@ class ApiChecker:
         self.allow = allow
         self.book = book
         self.user_classes: set = set()
-        self.scene_names: set = set()
-        self.user_funcs: set = set()
+        self.custom_classes: dict = {}
+        self.cpp_custom_names: set = set()
+        self._cs_method_cache: dict = {}
 
-    # -- 全书预扫描 -------------------------------------------------------- #
+    # -- 全书预扫描（只收真实代码里的 class_name 与自定义类成员表） ----------- #
     def prepass(self, articles):
+        self.custom_classes = {}
+        extra_custom_names = set()
+        cpp_custom_names = set()
         for _, text in articles:
-            for m in re.finditer(r"\bclass_name\s+([A-Z][A-Za-z0-9]*)", text):
-                self.user_classes.add(m.group(1))
-            for m in re.finditer(r"\bclass\s+([A-Z][A-Za-z0-9]*)", text):
-                self.user_classes.add(m.group(1))
-        # 全书出现过的自定义函数/信号名（不是引擎 API 的）——这些不是「不存在的 API」
-        engine_names = set()
-        for cls in self.ix.classes.values():
-            engine_names.update(cls.get("m", "").split())
-            engine_names.update(cls.get("s", "").split())
-        engine_names.update(self.ix.global_members)
-        for _, text in articles:
-            for m in re.finditer(r"^\s*(?:@\w+\s+)*(?:static\s+)?func\s+([A-Za-z_]\w*)",
-                                 text, re.M):
-                if m.group(1) not in engine_names:
-                    self.user_funcs.add(m.group(1))
-            for m in re.finditer(r"^\s*signal\s+([A-Za-z_]\w*)", text, re.M):
-                if m.group(1) not in engine_names:
-                    self.user_funcs.add(m.group(1))
-
-    def file_scene_names(self, text: str) -> set:
-        """本文件里出现在**引号字符串**中的 PascalCase 词（场景节点名、文件基名等）。
-
-        必须按文件作用域取：若做成全局，某个文件里 `get_node("RenderingServer")`
-        就会让全书所有 `RenderingServer.xxx` 的正文检查失效——门禁会被悄悄削弱。
-        """
-        out = set()
-        for m in re.finditer(r"\"([^\"\n]*)\"|'([^'\n]*)'", text):
-            raw = m.group(1) if m.group(1) is not None else m.group(2)
-            for tok in re.findall(r"\b([A-Z][A-Za-z0-9]+)\b", raw or ""):
-                out.add(tok)
-        return out
+            for lang, code, _ in split_blocks(text):
+                for m in re.finditer(r"\bclass_name\s+([A-Za-z_]\w*)", code):
+                    extra_custom_names.add(m.group(1))
+                if lang == "gdscript":
+                    clean = strip_code(code)
+                    m_cn = re.search(r"^class_name\s+([A-Za-z_]\w*)", clean, re.M)
+                    if not m_cn:
+                        continue
+                    cname = m_cn.group(1)
+                    m_ex = re.search(r"^extends\s+([A-Za-z_]\w*)", clean, re.M)
+                    base = m_ex.group(1) if m_ex else "RefCounted"
+                    members = set()
+                    for raw in clean.split("\n"):
+                        if not raw.strip() or raw[0] in " \t":
+                            continue
+                        st = raw.strip()
+                        while st.startswith("@"):
+                            s2 = re.sub(r"^@\w+(?:\([^)]*\))?\s*", "", st, count=1)
+                            if s2 == st:
+                                break
+                            st = s2
+                        for pat in (
+                            r"^(?:static\s+)?func\s+([A-Za-z_]\w*)",
+                            r"^(?:var|const)\s+([A-Za-z_]\w*)",
+                            r"^signal\s+([A-Za-z_]\w*)",
+                            r"^class\s+([A-Za-z_]\w*)",
+                            r"^enum\s+([A-Za-z_]\w*)",
+                        ):
+                            mm = re.match(pat, st)
+                            if mm:
+                                members.add(mm.group(1))
+                    for em in ENUM_RE.finditer(clean):
+                        for part in em.group(2).split(","):
+                            part = part.split("=")[0].split("#")[0].strip()
+                            if re.match(r"^[A-Za-z_]\w*$", part):
+                                members.add(part)
+                    if cname in self.custom_classes:
+                        self.custom_classes[cname]["members"].update(members)
+                        if m_ex:
+                            self.custom_classes[cname]["base"] = base
+                    else:
+                        self.custom_classes[cname] = {"base": base, "members": members}
+                elif lang == "cpp":
+                    clean_cpp = strip_code(code)
+                    for m in re.finditer(r"\bGDCLASS\(\s*([A-Za-z_]\w*)", clean_cpp):
+                        cpp_custom_names.add(m.group(1))
+                    for m in re.finditer(r"\bclass\s+([A-Z][A-Za-z0-9_]*)\s*(?::[^\{;]+)?\{", clean_cpp):
+                        cpp_custom_names.add(m.group(1))
+                    for m in re.finditer(r"\bstruct\s+([A-Z][A-Za-z0-9_]*)\s*\{", clean_cpp):
+                        cpp_custom_names.add(m.group(1))
+        self.cpp_custom_names = cpp_custom_names
+        self.user_classes = set(self.custom_classes.keys()) | extra_custom_names | cpp_custom_names
 
     def report(self, rule, name, line, message, token):
         if self.allow.allows(rule, token, name):
             return
         self.book.add(rule, "error", name, line, message, token)
 
-    # -- GDScript ----------------------------------------------------------- #
+    # -- 自定义类成员查询 ---------------------------------------------------- #
+    def has_custom_member(self, cls: str, attr: str, extra_allowed=None, _depth: int = 0) -> bool:
+        if _depth > 20:
+            return False
+        extra = extra_allowed or set()
+        info = self.custom_classes.get(cls)
+        if info is None:
+            return self.ix.has_member(cls, attr)
+        if attr in info["members"] or attr in extra:
+            return True
+        base = info.get("base") or "RefCounted"
+        if base in self.custom_classes:
+            return self.has_custom_member(base, attr, extra, _depth + 1)
+        return self.ix.has_member(base, attr)
+
+    def has_member_any(self, cls: str, attr: str, extra_allowed=None) -> bool:
+        if cls in self.custom_classes:
+            return self.has_custom_member(cls, attr, extra_allowed)
+        if self.ix.has_class(cls):
+            return self.ix.has_member(cls, attr)
+        return True  # 未在书内定义的非引擎类型：不做无依据成员判定
+
+    def _put_type_dict(self, out: dict, var: str, cls: str, local_classes: set):
+        if cls in local_classes or cls in BUILTIN_TYPE_NAMES:
+            return
+        if cls in self.custom_classes:
+            out[var] = cls
+            return
+        if self.ix.has_class(cls) and "Object" in self.ix.chain(cls):
+            out[var] = cls
+
+    # -- 变量类型作用域跟踪 -------------------------------------------------- #
+    @staticmethod
+    def compute_inner_class_flags(raw_lines) -> list:
+        flags = []
+        inner_stack = []
+        for raw in raw_lines:
+            clean = strip_strings_and_comments(raw)
+            s = clean.strip()
+            ind = len(raw) - len(raw.lstrip(" \t"))
+            if s:
+                while inner_stack and ind <= inner_stack[-1]:
+                    inner_stack.pop()
+            flags.append(bool(inner_stack))
+            if s and re.match(r"^class\s+[A-Za-z_]\w*\b", s):
+                inner_stack.append(ind)
+        return flags
+
+    def infer_var_types_by_line(self, code, local_classes):
+        raw_lines = code.split("\n")
+        clean_lines = strip_code(code).split("\n")
+        snapshots = []
+        stack = [(-1, {})]
+
+        def merged_now():
+            merged = {}
+            for _, d in stack:
+                merged.update(d)
+            return merged
+
+        for raw, clean in zip(raw_lines, clean_lines):
+            s = clean.strip()
+            ind = len(raw) - len(raw.lstrip(" \t"))
+            if not s:
+                snapshots.append(merged_now())
+                continue
+            while len(stack) > 1 and ind <= stack[-1][0]:
+                stack.pop()
+            snapshots.append(merged_now())
+
+            decl_s = s
+            while decl_s.startswith("@"):
+                nxt = re.sub(r"^@\w+(?:\([^)]*\))?\s*", "", decl_s, count=1)
+                if nxt == decl_s:
+                    break
+                decl_s = nxt
+            m_decl = re.match(r"^(?:var|const)\s+([A-Za-z_]\w*)\s*(.*)$", decl_s)
+            if m_decl:
+                vname, rest = m_decl.group(1), m_decl.group(2)
+                tp = None
+                tm = re.match(r":(?!=)\s*([A-Za-z_]\w*)", rest)
+                if tm:
+                    tp = tm.group(1)
+                if not tp:
+                    nm = re.search(r"\b([A-Z][A-Za-z0-9]*)\s*\.\s*new\s*\(", rest)
+                    if nm:
+                        tp = nm.group(1)
+                if not tp:
+                    am = re.search(r"\bas\s+([A-Z][A-Za-z0-9]*)\b", rest)
+                    if am:
+                        tp = am.group(1)
+                if tp:
+                    self._put_type_dict(stack[-1][1], vname, tp, local_classes)
+
+            is_opener = bool(re.match(
+                r"^(?:if|elif|else|for|while|match|func|static\s+func|class)\b.*:\s*$", s))
+            if is_opener:
+                scope_dict = {}
+                if re.match(r"^(?:static\s+)?func\b", s):
+                    fm = re.search(r"\bfunc\s+[A-Za-z_]\w*\s*\(([^)]*)\)", s)
+                    if fm:
+                        for part in fm.group(1).split(","):
+                            pm = re.match(r"\s*([A-Za-z_]\w*)\s*:\s*([A-Za-z_]\w*)", part)
+                            if pm:
+                                self._put_type_dict(scope_dict, pm.group(1), pm.group(2), local_classes)
+                stack.append((ind, scope_dict))
+        return snapshots
+
+    def infer_var_types(self, code, local_classes):
+        snaps = self.infer_var_types_by_line(code, local_classes)
+        return snaps[-1] if snaps else {}
+
+    # -- GDScript ------------------------------------------------------------ #
     def check_gdscript(self, name, code, start_line, scope: Scope):
         local_classes = set(scope.classes)
         local_funcs = set(scope.funcs)
         local_enums = set(scope.enums)
         declared = set(scope.declared)
+        clean_token_lines = strip_code(code).split("\n")
         extends = None
-        for raw in code.split("\n"):
-            line = strip_comment(raw).strip()
-            m = re.match(r"^extends\s+([A-Za-z_]\w*)", line)
+        for clean_l in clean_token_lines:
+            m = re.match(r"^extends\s+([A-Za-z_]\w*)", clean_l)
             if m:
                 extends = m.group(1)
                 break
-        var_types = self.infer_var_types(code, local_classes)
-        self.check_assignment_types(name, code, start_line, var_types,
-                                    extends, local_classes)
 
-        for offset, raw in enumerate(code.split("\n")):
+        raw_lines = code.split("\n")
+        clean_block = strip_code(code)
+        own_members = set()
+        for l in clean_block.split("\n"):
+            if not l.strip() or l[0] in " \t":
+                continue
+            ls = l.strip()
+            while ls.startswith("@"):
+                nxt = re.sub(r"^@\w+(?:\([^)]*\))?\s*", "", ls, count=1)
+                if nxt == ls:
+                    break
+                ls = nxt
+            om = re.match(r"^(?:var|const|signal|func|enum)\s+(?:static\s+)?([A-Za-z_]\w*)", ls)
+            if om:
+                own_members.add(om.group(1))
+        own_members |= local_funcs | scope.signals
+        line_types = self.infer_var_types_by_line(code, local_classes)
+        inner_flags = self.compute_inner_class_flags(clean_token_lines)
+        self.check_assignment_types(name, code, start_line, line_types,
+                                    extends, local_classes)
+        custom_extra = local_funcs | scope.signals | declared
+        builtin_type_names = BUILTIN_TYPE_NAMES | {
+            "String", "Array", "Dictionary", "Variant", "NodePath", "StringName",
+        }
+
+        def check_type_name(tn, line_no):
+            if (tn in builtin_type_names or tn in local_classes or tn in local_enums
+                    or tn in self.user_classes or tn in ("void", "bool", "int", "float")):
+                return
+            if not self.ix.has_class(tn):
+                self.report("unknown_class", name, line_no,
+                            f"类型标注 `{tn}`：{self.ix.version} 官方类参考与书内自定义类中都不存在",
+                            f"type:{tn}")
+
+        for offset in range(len(clean_token_lines)):
             line_no = start_line + 1 + offset
-            line = strip_strings_and_comments(raw)
+            line = clean_token_lines[offset]
             if not line.strip():
                 continue
-            # extends
+            in_inner = inner_flags[offset]
+
+            # extends（包含内层类 extends 的类存在性检查）
             m = re.search(r"\bextends\s+([A-Za-z_]\w*)", line)
             if m:
                 cls = m.group(1)
@@ -674,120 +913,143 @@ class ApiChecker:
                     self.report("unknown_class", name, line_no,
                                 f"`extends {cls}`：{self.ix.version} 官方类参考中没有这个类",
                                 f"extends:{cls}")
+
             # class_name 撞引擎类
             m = re.search(r"\bclass_name\s+([A-Za-z_]\w*)", line)
             if m and self.ix.has_class(m.group(1)):
                 self.report("shadowed_class", name, line_no,
                             f"`class_name {m.group(1)}` 与引擎类同名，会遮蔽引擎 API",
                             m.group(1))
+
+            # .empty() 在 Godot 4 已全面改名 is_empty()（0 个类有 empty 方法）
+            if re.search(r"\.empty\s*\(", line):
+                self.report("unknown_member", name, line_no,
+                            "`.empty()` 在 Godot 4 已移除，数组/字典/字符串请用 `is_empty()`",
+                            "Variant.empty")
+
+            # 类型标注类存在性
+            for tn in re.findall(r"\bvar\s+[A-Za-z_]\w*\s*:(?!=)\s*([A-Z][A-Za-z0-9]*)", line):
+                check_type_name(tn, line_no)
+            for tn in re.findall(r"\bArray\s*\[\s*([A-Z][A-Za-z0-9]*)\s*\]", line):
+                check_type_name(tn, line_no)
+            for k_tn, v_tn in re.findall(
+                    r"\bDictionary\s*\[\s*([A-Z][A-Za-z0-9]*)\s*,\s*([A-Z][A-Za-z0-9]*)\s*\]", line):
+                check_type_name(k_tn, line_no)
+                check_type_name(v_tn, line_no)
+            for fm in re.finditer(r"\bfunc\s+[A-Za-z_]\w*\s*\(", line):
+                p0 = fm.end()
+                depth, j = 1, p0
+                while j < len(line) and depth > 0:
+                    if line[j] == "(":
+                        depth += 1
+                    elif line[j] == ")":
+                        depth -= 1
+                    j += 1
+                params_str = line[p0:j - 1] if depth == 0 else line[p0:]
+                for tm in re.finditer(r":\s*(?!=)\s*([A-Z][A-Za-z0-9]*)", params_str):
+                    check_type_name(tm.group(1), line_no)
+                if depth == 0:
+                    rm = re.match(r"\s*->\s*([A-Z][A-Za-z0-9]*)", line[j:])
+                    if rm:
+                        check_type_name(rm.group(1), line_no)
+
             # 静态调用 / 常量 / 枚举：PascalCase 接收者
             for m in re.finditer(
                     r"(?<![$@\"'/.\w])([A-Z][A-Za-z0-9]*)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)",
                     line):
                 recv, attr = m.group(1), m.group(2)
+                if attr == "empty":
+                    continue
                 if recv in local_classes or recv in local_enums:
                     continue
                 if recv in BUILTIN_TYPE_NAMES:
                     continue
-                if recv in self.user_classes or recv in self.scene_names:
+                if recv in self.custom_classes:
+                    if attr == "new":
+                        continue
+                    if not self.has_custom_member(recv, attr, local_funcs | scope.signals):
+                        self.report("unknown_member", name, line_no,
+                                    f"书内自定义类 `{recv}.{attr}` 不存在对应成员",
+                                    f"{recv}.{attr}")
                     continue
-                if recv in UNITY_API:
+                if recv in self.user_classes:
                     continue
                 if not self.ix.has_class(recv):
                     self.report("unknown_class", name, line_no,
                                 f"`{recv}`：{self.ix.version} 官方类参考里没有这个类", recv)
                     continue
-                if attr in local_funcs or attr == "new":
+                if attr == "new":
                     continue
                 if not self.ix.has_member(recv, attr):
                     kind = "常量/枚举" if UPPER_CONST_RE.match(attr) else "成员"
                     self.report("unknown_member", name, line_no,
                                 f"`{recv}.{attr}`：{recv} 上没有这个{kind}",
                                 f"{recv}.{attr}")
+
             # 实例成员：已知类型的变量（self 走 extends 类）
+            var_types = line_types[offset]
             for m in re.finditer(
                     r"(?<![$@\"'/.\w])([a-z_][a-z0-9_]*)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)",
                     line):
                 var, attr = m.group(1), m.group(2)
-                cls = extends if var == "self" else var_types.get(var)
+                if attr == "empty":
+                    continue
+                if var == "self":
+                    if in_inner:
+                        continue
+                    if attr in own_members:
+                        continue
+                    cls = extends
+                else:
+                    cls = var_types.get(var)
                 if not cls or cls in local_classes:
                     continue
-                if attr in local_funcs or attr in self.user_funcs:
-                    continue
-                if attr in scope.declared:
-                    continue
-                if not self.ix.has_member(cls, attr):
+                if cls in self.custom_classes:
+                    ok = self.has_custom_member(cls, attr, custom_extra)
+                else:
+                    ok = self.ix.has_member(cls, attr)
+                if not ok:
                     self.report("unknown_member", name, line_no,
                                 f"`{var}.{attr}`：{cls} 上没有这个成员",
                                 f"{cls}.{attr}")
-            # 裸方法调用（self 方法）
-            for m in re.finditer(r"(?<![.\w])([a-z_][a-z0-9_]*)\s*\(", line):
-                if line.lstrip().startswith("signal "):
-                    continue
-                fn = m.group(1)
-                if fn in local_funcs or fn in scope.signals or fn in self.ix.builtins:
-                    continue
-                if fn in GDSCRIPT_KEYWORDS or fn in declared:
-                    continue
-                if fn in self.user_funcs:
-                    continue
-                if fn in GDSCRIPT_ANNOTATIONS:
-                    continue
-                if not extends or extends in local_classes:
-                    continue
-                if not self.ix.has_class(extends):
-                    continue
-                if fn not in self.ix.methods(extends):
-                    self.report("unknown_member", name, line_no,
-                                f"`{fn}()`：{extends} 上没有这个方法",
-                                f"{extends}.{fn}")
-            # 裸属性访问：只校验高频属性
-            for m in re.finditer(r"(?<![.\w\"'])([a-z_][a-z0-9_]*)(?!\s*\()", line):
-                prop = m.group(1)
-                if prop not in COMMON_PROPERTIES:
-                    continue
-                if prop in declared or prop in local_funcs:
-                    continue
-                if not extends or extends in local_classes:
-                    continue
-                if not self.ix.has_class(extends):
-                    continue
-                if not self.ix.has_member(extends, prop):
-                    self.report("unknown_member", name, line_no,
-                                f"`{prop}`：{extends} 上没有这个属性",
-                                f"{extends}.{prop}")
 
-    def infer_var_types(self, code, local_classes):
-        """只推断「块顶层」的 var，且只对已知引擎类建表——未知类（如示例里的自定义类）
-        一旦建表，后续 `obj.member` 就会被误判成「该类没有这个成员」。"""
-        out = {}
-        for raw in code.split("\n"):
-            if not raw.strip() or raw[:1].isspace():
-                continue
-            line = re.sub(r"^@\w+\s+", "", strip_comment(raw).strip())
-            m = re.match(r"^var\s+([a-z_]\w*)\s*:\s*:\s*([A-Z][A-Za-z0-9]*)", line)
-            if m:
-                self._put_type(out, local_classes, m.group(1), m.group(2))
-                continue
-            m = re.match(r"^var\s+([a-z_]\w*)\s*:\s*([A-Z][A-Za-z0-9]*)", line)
-            if m:
-                self._put_type(out, local_classes, m.group(1), m.group(2))
-                continue
-            m = re.match(r"^var\s+([a-z_]\w*)\s*:?=\s*([A-Z][A-Za-z0-9]*)\s*\.\s*new\s*\(", line)
-            if m:
-                self._put_type(out, local_classes, m.group(1), m.group(2))
-                continue
-            m = re.match(r"^const\s+([a-z_]\w*)\s*:?=\s*([A-Z][A-Za-z0-9]*)\s*\.\s*new\s*\(", line)
-            if m:
-                self._put_type(out, local_classes, m.group(1), m.group(2))
-        return out
+            # 裸方法调用（self 方法；跳过内层类体内，避免拿外层 extends 误判内层类方法）
+            if not in_inner and line.lstrip().startswith("signal ") is False:
+                for m in re.finditer(r"(?<![.\w])([a-z_][a-z0-9_]*)\s*\(", line):
+                    fn = m.group(1)
+                    if fn in local_funcs or fn in scope.signals or fn in self.ix.builtins:
+                        continue
+                    if fn in GDSCRIPT_KEYWORDS or fn in declared:
+                        continue
+                    if fn in GDSCRIPT_ANNOTATIONS:
+                        continue
+                    if not extends or extends in local_classes:
+                        continue
+                    if extends in self.custom_classes:
+                        ok = self.has_custom_member(extends, fn, custom_extra)
+                    elif self.ix.has_class(extends):
+                        ok = fn in self.ix.methods(extends)
+                    else:
+                        ok = True
+                    if not ok:
+                        self.report("unknown_member", name, line_no,
+                                    f"`{fn}()`：{extends} 上没有这个方法",
+                                    f"{extends}.{fn}")
 
-    def _put_type(self, out, local_classes, var, cls):
-        if cls in local_classes or cls in BUILTIN_TYPE_NAMES:
-            return
-        if not self.ix.has_class(cls):
-            return
-        out[var] = cls
+            # 裸属性访问：只校验高频属性（内层类体内跳过外层 extends 判定）
+            if not in_inner:
+                for m in re.finditer(r"(?<![.\w\"'])([a-z_][a-z0-9_]*)(?!\s*\()", line):
+                    prop = m.group(1)
+                    if prop not in COMMON_PROPERTIES:
+                        continue
+                    if prop in own_members or prop in declared:
+                        continue
+                    if not extends or extends in local_classes:
+                        continue
+                    if not self.has_member_any(extends, prop):
+                        self.report("unknown_member", name, line_no,
+                                    f"`{prop}`：{extends} 上没有这个属性",
+                                    f"{extends}.{prop}")
 
     # -- 赋值类型规则 ------------------------------------------------------- #
     def literal_kind(self, value: str):
@@ -825,19 +1087,21 @@ class ApiChecker:
             return vkind in ("String", "Array", "Dictionary", "bool", "int", "float")
         return False
 
-    def check_assignment_types(self, name, code, start_line, var_types,
+    def check_assignment_types(self, name, code, start_line, line_types,
                                extends, local_classes):
-        for offset, raw in enumerate(code.split("\n")):
+        keep_lines = strip_code_keep_strings(code).split("\n")
+        for offset, _raw in enumerate(keep_lines):
             line_no = start_line + 1 + offset
-            line = strip_strings_and_comments(raw)
+            line = keep_lines[offset]
             if not line.strip():
                 continue
+            var_types = line_types[offset] if isinstance(line_types, list) and offset < len(line_types) else {}
             m = re.match(
                 r"^\s*([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)\s*=\s*([^=].*?)\s*$", line)
             if m:
                 var, prop, value = m.group(1), m.group(2), m.group(3)
                 cls = extends if var == "self" else var_types.get(var)
-                if cls and cls not in local_classes:
+                if cls and cls not in local_classes and self.ix.has_class(cls):
                     t = self.ix.property_types(cls).get(prop)
                     vkind = self.literal_kind(value)
                     if t and vkind and self.type_conflict(t, vkind):
@@ -849,17 +1113,42 @@ class ApiChecker:
                 r"^\s*var\s+([A-Za-z_]\w*)\s*:\s*([A-Z][A-Za-z0-9]*)\s*=\s*([^=].*?)\s*$",
                 line)
             if m:
-                declared, value = m.group(2), m.group(3)
-                if declared in local_classes:
+                declared_type, value = m.group(2), m.group(3)
+                if declared_type in local_classes:
                     continue
                 vkind = self.literal_kind(value)
-                if vkind and self.type_conflict(declared, vkind):
+                if vkind and self.type_conflict(declared_type, vkind):
                     self.report("type_mismatch", name, line_no,
-                                f"变量声明类型是 {declared}，不能直接赋 {vkind} 字面量",
-                                f"var:{declared}")
+                                f"变量声明类型是 {declared_type}，不能直接赋 {vkind} 字面量",
+                                f"var:{declared_type}")
 
-    # -- C# / C++ ----------------------------------------------------------- #
+    @staticmethod
+    def _to_pascal(snake: str) -> str:
+        return "".join(part[:1].upper() + part[1:] for part in snake.split("_") if part)
+
+    def _cs_methods(self, cls: str) -> set:
+        if cls not in self._cs_method_cache:
+            base = self.ix.methods(cls)
+            pascal = {self._to_pascal(m) for m in base}
+            self._cs_method_cache[cls] = pascal | set(base) | {
+                "GetType", "ToString", "Equals", "GetHashCode", "Dispose",
+                "Invoke", "InvokeAsync", "BeginInvoke", "EndInvoke",
+            }
+        return self._cs_method_cache[cls]
+
     def check_csharp(self, name, code, start_line, scope: Scope):
+        cs_types = {}
+        keywords = {"Return", "New", "Class", "Public", "Private", "Static", "Using", "Namespace"}
+        for raw in code.split("\n"):
+            line = strip_strings_and_comments(raw)
+            for m in re.finditer(r"\bvar\s+([A-Za-z_]\w*)\s*=\s*new\s+([A-Z][A-Za-z0-9]*)\s*\(", line):
+                if self.ix.has_class(m.group(2)):
+                    cs_types[m.group(1)] = m.group(2)
+            for m in re.finditer(r"\b([A-Z][A-Za-z0-9]*)\s+([a-z_]\w*)\s*(?=[=,;)])", line):
+                tp, vn = m.group(1), m.group(2)
+                if tp not in keywords and self.ix.has_class(tp):
+                    cs_types[vn] = tp
+
         for offset, raw in enumerate(code.split("\n")):
             line_no = start_line + 1 + offset
             line = strip_strings_and_comments(raw)
@@ -872,31 +1161,99 @@ class ApiChecker:
                 base = m.group(1)
                 if base in ("Exception", "Object", "Reference", "RefCounted"):
                     continue
-                if base in UNITY_API or base in scope.classes:
+                if (base in UNITY_API and not self.ix.has_class(base)) or base in scope.classes:
                     continue
                 if not self.ix.has_class(base):
                     self.report("unknown_class", name, line_no,
                                 f"C# 基类 `{base}` 不存在于 {self.ix.version} 类参考", base)
+            for m in re.finditer(r"(?<![.\w])([a-z_]\w*)\.([A-Z][A-Za-z0-9_]*)\s*\(", line):
+                vn, method_name = m.group(1), m.group(2)
+                cls = cs_types.get(vn)
+                if not cls or not self.ix.has_class(cls):
+                    continue
+                if method_name not in self._cs_methods(cls):
+                    self.report("unknown_member", name, line_no,
+                                f"C# `{vn}.{method_name}()`：{cls} 在 {self.ix.version} 类参考中没有对应方法",
+                                f"{cls}.{method_name}")
 
+    # -- C++ ---------------------------------------------------------------- #
     def check_cpp(self, name, code, start_line, scope: Scope):
-        for offset, raw in enumerate(code.split("\n")):
+        clean_cpp = strip_code(code)
+        local_names = set()
+        for m in re.finditer(r"\bGDCLASS\(\s*([A-Za-z_]\w*)", clean_cpp):
+            local_names.add(m.group(1))
+        for m in re.finditer(r"\bclass\s+([A-Z][A-Za-z0-9_]*)\s*(?::[^\{;]+)?\{", clean_cpp):
+            local_names.add(m.group(1))
+        for m in re.finditer(r"\bstruct\s+([A-Z][A-Za-z0-9_]*)\s*\{", clean_cpp):
+            local_names.add(m.group(1))
+        allowed_custom = local_names | self.user_classes
+        for offset, _raw in enumerate(clean_cpp.split("\n")):
             line_no = start_line + 1 + offset
-            line = strip_strings_and_comments(raw)
+            line = clean_cpp.split("\n")[offset]
             for m in re.finditer(r"\bgodot::([A-Z][A-Za-z0-9]*)", line):
                 cls = m.group(1)
-                if not self.ix.has_class(cls):
+                if cls not in allowed_custom and not self.ix.has_class(cls):
                     self.report("unknown_class", name, line_no,
                                 f"`godot::{cls}`：{self.ix.version} 官方类参考里没有这个类", cls)
             for m in re.finditer(r"\bmemnew\(\s*([A-Z][A-Za-z0-9]*)", line):
                 cls = m.group(1)
-                if not self.ix.has_class(cls):
+                if cls not in allowed_custom and not self.ix.has_class(cls):
                     self.report("unknown_class", name, line_no,
                                 f"`memnew({cls})`：{self.ix.version} 官方类参考里没有这个类", cls)
+
+
+    # -- GDShader / glsl ---------------------------------------------------- #
+    def check_shader(self, name, code, start_line):
+        no_block = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), code, flags=re.S)
+        clean_lines = []
+        for l in no_block.split("\n"):
+            pos = l.find("//")
+            if pos >= 0:
+                l = l[:pos]
+            clean_lines.append(l)
+        clean_all = "\n".join(clean_lines)
+        stype_m = re.search(r"\bshader_type\s+(\w+)\s*;", clean_all)
+        if not stype_m:
+            return  # 原生 Vulkan GLSL（无 shader_type）不按 GDShader 规则判定
+        stype = stype_m.group(1)
+        decl_types = r"(?:float|double|int|uint|bool|vec[234]|ivec[234]|uvec[234]|dvec[234]|mat[234](?:x[234])?|sampler\w+)"
+
+        depth = 0
+        for offset, l in enumerate(clean_lines):
+            line_no = start_line + 1 + offset
+            s = l.strip()
+            depth_before = depth
+            depth += l.count("{") - l.count("}")
+            if depth_before != 0 or not s:
+                continue
+            if s.startswith(("shader_type", "render_mode", "uniform", "varying", "const",
+                             "group_uniforms", "global", "#", "struct", "}")):
+                if re.match(r"^uniform\s+sampler\w+\s+texture\b", s):
+                    self.report("shader", name, line_no,
+                                "`uniform sampler... texture` 与内置函数 `texture()` 同名冲突",
+                                "shader:uniform_texture")
+                continue
+            if re.match(r"^" + decl_types + r"\s+[A-Za-z_]\w*\s*(?:=|;|\[)", s):
+                self.report("shader", name, line_no,
+                            f"GDShader 全局作用域不允许声明非 uniform/varying/const 裸变量：{s[:40]}",
+                            "shader:global_var")
+
+        user_declared_color = bool(re.search(r"\b(?:uniform|varying|const|vec4)\s+COLOR\b", clean_all))
+        user_declared_albedo = bool(re.search(r"\b(?:uniform|varying|const|vec3)\s+ALBEDO\b", clean_all))
+        for offset, l in enumerate(clean_lines):
+            line_no = start_line + 1 + offset
+            if stype == "spatial" and not user_declared_color and re.search(r"(?<![.\w])COLOR(?:\.\w+)?\s*=", l):
+                self.report("shader", name, line_no,
+                            "spatial 着色器不能用 `COLOR` 作为片元输出（canvas_item 内置量）；spatial 用 `ALBEDO`",
+                            "shader:COLOR_in_spatial")
+            if stype == "canvas_item" and not user_declared_albedo and re.search(r"(?<![.\w])ALBEDO(?:\.\w+)?\s*=", l):
+                self.report("shader", name, line_no,
+                            "canvas_item 着色器不能用 `ALBEDO` 输出（spatial 内置量）；canvas_item 用 `COLOR`",
+                            "shader:ALBEDO_in_canvas_item")
 
     # -- 正文里的行内代码 ---------------------------------------------------- #
     def check_prose(self, name, text, scope: Scope):
         prose = strip_fenced(text)
-        scene_names = self.file_scene_names(text)
         for m in INLINE_RE.finditer(prose):
             token = m.group(1).strip()
             if not token or " " in token:
@@ -908,17 +1265,20 @@ class ApiChecker:
             head = parts[0]
             if not CLASS_TOKEN_RE.match(head) or head.isupper():
                 continue
-            if head in UNITY_API or head in self.user_classes or head in scene_names:
+            if head in self.user_classes or head in scope.classes or head in scope.enums or head == "Godot":
                 continue
             if head in BUILTIN_TYPE_NAMES:
                 continue
             if len(parts) == 1:
-                # 独立出现的词：只有「类名形态」（含内部大写，如 LODLevel / ORMMaterial）
-                # 才可能是类名；Enabled / Pass / Position 这类普通词一律放过。
-                if not re.search(r"[a-z][A-Z]", head):
+                if head in UNITY_API or not re.search(r"[a-z][A-Z]", head):
                     continue
-            if head in scope.classes or head in scope.enums:
-                continue
+            elif len(parts) > 1:
+                attr0 = parts[1]
+                # 与 Unity 重名的类（Input/Vector3/Material 等）：仅对 snake_case 风格属性做 Godot 检查
+                if head in UNITY_API and ("_" not in attr0 or re.search(r"[A-Z]", attr0)):
+                    continue
+                if head in UNITY_API and "_" not in attr0:
+                    continue
             if len(parts) > 1 and parts[-1].lower() in FILE_EXTS:
                 continue
             if len(parts) == 1 and head.lower() in FILE_EXTS:
@@ -930,7 +1290,7 @@ class ApiChecker:
                                 f"正文提到的 `{head}` 不在 {self.ix.version} 官方类参考中", head)
             else:
                 attr = parts[1]
-                if attr == "new":
+                if attr == "new" or attr == "empty":
                     continue
                 if not self.ix.has_class(head):
                     self.report("unknown_class", name, line_no,
@@ -952,6 +1312,8 @@ class ApiChecker:
                 self.check_csharp(name, code, start, scope)
             elif lang == "cpp":
                 self.check_cpp(name, code, start, scope)
+            elif lang in ("glsl", "gdshader"):
+                self.check_shader(name, code, start)
         self.check_prose(name, text, scope)
 
 
@@ -1307,7 +1669,6 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
         scope = build_scope([("gdscript", code, 1)])
         checker.check_gdscript("selftest.md", code, 1, scope)
         if rule == "syntax":
-            # 语法规则走独立的 rule_syntax（按整篇文件的代码块扫描）
             rule_syntax(book, [("selftest.md", "```gdscript\n" + code + "```")], index)
         hits = [f for f in book.finding_list if f.rule == rule]
         if expect_hit and not hits:
@@ -1318,6 +1679,68 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
             failures += 1
         else:
             print(f"[ ok ] {desc}")
+
+    extra_cases = [
+        ("unknown_member", "gdscript",
+         "extends Node\nfunc _ready():\n\tvar l := LightmapGI.new()\n\tl.nonexistent_fn_xyz()\n",
+         "函数内局部变量调用不存在方法", True),
+        ("unknown_member", "gdscript",
+         "extends Node\nfunc _ready():\n\tInput.nonexistent_input_xyz()\n",
+         "GDScript 中 Input 不被 UNITY_API 豁免", True),
+        ("unknown_class", "gdscript",
+         "extends Node\nfunc f(x: NonexistentTypeParamZ) -> void:\n\tpass\n",
+         "函数参数类型标注中的不存在类被抓", True),
+        ("unknown_member", "gdscript",
+         "extends Node\nvar s := \"a \\\" X.nonexistent_in_str \\\" b\"\n",
+         "转义引号内字符串不泄漏为成员调用", False),
+        ("unknown_member", "gdscript",
+         "extends Node\nfunc f(x: int) -> void:\n\tx.empty()\n",
+         "Godot 4 已移除的 .empty() 方法被抓", True),
+        ("unknown_member", "csharp",
+         "using Godot;\npublic class P : Node { void M() { var gi = new LightmapGI(); gi.NonexistentCsM(); } }",
+         "C# 已知类型变量调用不存在方法被抓", True),
+        ("unknown_member", "csharp",
+         "using Godot;\npublic class P : Node { void M() { var l = new DirectionalLight3D(); var p = l.GetParent(); } }",
+         "C# 已知类型合法方法调用不误报", False),
+        ("shader", "glsl",
+         "shader_type spatial;\nvoid fragment() {\n\tCOLOR = vec4(1.0);\n}\n",
+         "spatial 中误写 COLOR 被抓", True),
+        ("shader", "glsl",
+         "shader_type spatial;\nfloat bad_global = 1.0;\n",
+         "GDShader 全局裸变量被抓", True),
+        ("shader", "glsl",
+         "shader_type spatial;\nuniform sampler2D albedo_tex;\nvoid fragment() { ALBEDO = texture(albedo_tex, UV).rgb; }\n",
+         "合法 spatial 着色器不误报", False),
+    ]
+    for rule, lang, code, desc, expect_hit in extra_cases:
+        book.finding_list = []
+        checker.check_file("selftest.md", f"```{lang}\n{code}\n```")
+        hits = [f for f in book.finding_list if f.rule == rule]
+        if expect_hit and not hits:
+            print(f"[FAIL] 判据无牙：{desc} —— 没报出 {rule}")
+            failures += 1
+        elif not expect_hit and hits:
+            print(f"[FAIL] 假阳性：{desc} —— 报了 {hits[0].message}")
+            failures += 1
+        else:
+            print(f"[ ok ] {desc}")
+
+    tqd = chr(34) * 3
+    tpl_code = "extends Node\nvar tpl := " + tqd + "\nvar bad: NonexistentInTplZ = A.b\n" + tqd + "\n"
+    extra_ml = [
+        ("unknown_class", tpl_code, "三引号模板字符串类型标注不泄漏", False),
+        ("unknown_member", tpl_code, "三引号模板字符串成员访问不泄漏", False),
+        ("unknown_member", "extends Node\nvar own_port: int = 1\nfunc f():\n\tself.own_port = 2\n", "self 访问脚本自身成员变量不误报", False),
+    ]
+    for rule, code, desc, expect_hit in extra_ml:
+        book.finding_list = []
+        checker.check_file("selftest.md", "```gdscript\n" + code + "\n```")
+        hits = [f for f in book.finding_list if f.rule == rule]
+        if (expect_hit and not hits) or (not expect_hit and hits):
+            print("[FAIL] " + desc)
+            failures += 1
+        else:
+            print("[ ok ] " + desc)
     allow_cases = [
         ("白名单 @file 限定只对指定文件生效", lambda: (
             (lambda a: a.allows("unknown_member", "Curve.foo", "a.md") and not a.allows("unknown_member", "Curve.foo", "b.md"))(
@@ -1331,7 +1754,7 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
         else:
             print(f"[FAIL] 白名单作用域判据失效：{desc}")
             failures += 1
-    total_checks = len(SELFTEST_CASES) + len(allow_cases)
+    total_checks = len(SELFTEST_CASES) + len(extra_cases) + len(extra_ml) + len(allow_cases)
     print(f"\n自检: {total_checks - failures}/{total_checks} 通过")
     return 1 if failures else 0
 

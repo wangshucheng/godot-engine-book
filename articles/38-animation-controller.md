@@ -426,7 +426,7 @@ func _ready() -> void:
     lib.add_animation(&"idle", anim)
     mixer.add_animation_library(&"", lib)
 
-    print("当前动画：%s" % mixer.current_animation)
+    print("库中动画列表：%s" % str(mixer.get_animation_list()))  # AnimationMixer 没有 current_animation
 ```
 
 **动画键名规则**（`AnimationPlayer` 官方类参考）：

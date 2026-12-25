@@ -558,7 +558,8 @@ func get() -> Node:
     return instance
 
 func return_to_pool(instance: Node):
-    instance.visible = false
+    # visible 属于 CanvasItem / Node3D，不是基类 Node 的属性，用 Object.set 动态设置
+    instance.set("visible", false)
     instance.set_process(false)
 
 func get_available_count() -> int:
@@ -699,7 +700,8 @@ func connect_once():
 
 func _process_cached_node():
     # 好：使用缓存
-    cached_node.do_something()
+    if cached_node and cached_node.has_method("do_something"):
+        cached_node.call("do_something")
     
     # 避免：每帧查找
     # get_node("Path/To/Node").do_something()
@@ -851,7 +853,7 @@ class_name MemoryTuning
 extends Node
 
 func get_memory_usage() -> int:
-    return Performance.get_memory_usage()
+    return OS.get_static_memory_usage()  # 静态内存占用在 OS.get_static_memory_usage()（Performance 用 get_monitor）
 
 func print_memory_stats():
     var usage = get_memory_usage()

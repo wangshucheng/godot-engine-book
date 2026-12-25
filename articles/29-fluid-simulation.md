@@ -995,12 +995,14 @@ func _create_fluid_layer(layer: Dictionary, height: float):
     var emitter = GPUParticles3D.new()
     var particles = ParticleProcessMaterial.new()
     
-    # 设置粒子密度
-    particles.custom_a_validators = [layer["density"]]
-    
-    # 设置颜色
-    var colors = [layer["color"]]
-    particles.color_curve = _create_color_curve(colors)
+    # 粒子材质没有「密度」属性：密度差异通过下方重力与分层高度体现
+
+    # 设置颜色：color_ramp 接收 Gradient 资源（不是 color_curve）
+    var gradient := Gradient.new()
+    var layer_color: Color = layer["color"]
+    gradient.set_color(0, layer_color)
+    gradient.set_color(1, layer_color)
+    particles.color_ramp = gradient
     
     # 设置浮力（密度大的下沉）
     particles.gravity = Vector3(0, -9.8 * (layer["density"] / 1000.0 - 1.0), 0)

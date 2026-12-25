@@ -532,6 +532,18 @@ func process_shot_request(shooter_id: String, shot_data: Dictionary):
     # 发送命中结果
     _send_hit_results(hits)
 
+func _apply_damage(player_id: String, damage: float) -> void:
+    # 服务器侧按玩家名找到目标节点并调用其伤害接口（call 避免 Node 静态类型报错）
+    for player in get_tree().get_nodes_in_group("players"):
+        if String(player.name) == player_id and player.has_method("take_damage"):
+            player.call("take_damage", damage)
+            return
+
+func _send_hit_results(hits: Array) -> void:
+    # 将命中结果下发给客户端（示例保留发送接口，具体 RPC 映射见第 51 篇）
+    for hit in hits:
+        print("下发命中结果给玩家：", hit.get("player_id"))
+
 func _get_positions_at_time(target_time: int) -> Dictionary:
     var positions = {}
     

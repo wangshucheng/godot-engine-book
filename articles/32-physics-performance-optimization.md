@@ -225,13 +225,17 @@ func shrink_shapes_safely(ratio: float = 0.95) -> void:
                 continue
 
             var shape := child.shape.duplicate() as Shape3D
+            # GDScript 不会因 is 判断自动收窄变量静态类型，需用 as 转成具体形状子类
             if shape is BoxShape3D:
-                shape.size *= ratio
+                var box := shape as BoxShape3D
+                box.size *= ratio
             elif shape is SphereShape3D:
-                shape.radius *= ratio
+                var sph := shape as SphereShape3D
+                sph.radius *= ratio
             elif shape is CapsuleShape3D:
-                shape.radius *= ratio
-                shape.height *= ratio
+                var cap := shape as CapsuleShape3D
+                cap.radius *= ratio
+                cap.height *= ratio
             else:
                 continue
             child.shape = shape
@@ -627,7 +631,7 @@ extends Node
 
 @export var physics_layers: Array = [16, 32, 64, 128]  # 碰撞层
 
-func assign_layer(object: Node3D, layer: int):
+func assign_layer(object: CollisionObject3D, layer: int):
     object.collision_layer = layer
 
 func check_layer_usage():

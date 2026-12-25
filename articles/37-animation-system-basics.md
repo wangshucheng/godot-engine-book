@@ -559,7 +559,9 @@ func update_lod(camera_position: Vector3, character: Node3D):
 
     # 更新动画
     if lod_index < lod_animations.size():
-        character.animation_player.play(lod_animations[lod_index])
+        var anim_player := character.get_node_or_null("AnimationPlayer") as AnimationPlayer
+        if anim_player:
+            anim_player.play(StringName(lod_animations[lod_index]))  # Node3D 没有 animation_player 属性，取子节点
 ```
 
 > ⚠️ 示意数据（未附测试环境）：`lod_distances = [10, 30, 50]` 是常见的取值示例，
@@ -574,25 +576,26 @@ class_name AnimationCache
 var cache: Dictionary = {}
 
 func get_animation(anim_name: StringName) -> Animation:
-    if cache.has(anim_name):
-        return cache[anim_name]
+	if cache.has(anim_name):
+		return cache[anim_name]
 
-    var anim := Animation.new()
-    anim.length = 1.0
+	var anim := Animation.new()
+	anim.length = 1.0
 
-    # add_track() 只声明轨道类型；驱动哪个属性由 track_set_path() 决定
-    var track_idx := anim.add_track(Animation.TYPE_TRANSFORM_3D)
-    anim.track_set_path(track_idx, NodePath("Skeleton3D:Root"))
+	# Godot 4 将 3D 位置、旋转、缩放拆成独立轨道（TYPE_POSITION_3D / TYPE_ROTATION_3D / TYPE_SCALE_3D），
+	# 没有合并的 TYPE_TRANSFORM_3D。这里合成骨骼根节点的位置轨道：
+	var track_idx := anim.add_track(Animation.TYPE_POSITION_3D)
+	anim.track_set_path(track_idx, NodePath("Skeleton3D:Root"))
 
-    # 3D 变换轨道的关键帧值固定为 [位置, 旋转(四元数), 缩放]
-    anim.track_insert_key(track_idx, 0.0, [Vector3.ZERO, Quaternion.IDENTITY, Vector3.ONE])
-    anim.track_insert_key(track_idx, 1.0, [Vector3(0, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
+	# 3D 位置轨道关键帧值为 Vector3，用 position_track_insert_key 插入
+	anim.position_track_insert_key(track_idx, 0.0, Vector3.ZERO)
+	anim.position_track_insert_key(track_idx, 1.0, Vector3(0, 1, 0))
 
-    cache[anim_name] = anim
-    return anim
+	cache[anim_name] = anim
+	return anim
 
 func clear_cache() -> void:
-    cache.clear()
+	cache.clear()
 ```
 
 ---

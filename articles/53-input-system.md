@@ -273,84 +273,23 @@ func reset_to_default():
 ### 2.3 输入配置文件
 
 ```gdscript
-# 输入配置文件
-class_name InputConfigFile
-
 extends Node
 
-const CONFIG_PATH = "user://input_settings.json"
+func serialize_event(event: InputEvent) -> Dictionary:
+	var data: Dictionary = {"type": event.get_class()}
 
-func save_input_settings(settings: Dictionary):
-    # 保存输入设置
-    var file = FileAccess.open(CONFIG_PATH, FileAccess.WRITE)
-    if file:
-        file.store_string(JSON.stringify(settings, "  "))
-        file.close()
+	# GDScript 的 is 判断不会自动收窄变量静态类型，取子类属性前先 as 转换
+	if event is InputEventKey:
+		var key_ev := event as InputEventKey
+		data["keycode"] = key_ev.keycode
+	elif event is InputEventMouseButton:
+		var mb_ev := event as InputEventMouseButton
+		data["button_index"] = mb_ev.button_index
+	elif event is InputEventJoypadButton:
+		var jb_ev := event as InputEventJoypadButton
+		data["button_index"] = jb_ev.button_index
 
-func load_input_settings() -> Dictionary:
-    # 加载输入设置
-    if not FileAccess.file_exists(CONFIG_PATH):
-        return {}
-    
-    var file = FileAccess.open(CONFIG_PATH, FileAccess.READ)
-    if file:
-        var text = file.get_as_text()
-        file.close()
-        
-        var json = JSON.new()
-        var error = json.parse(text)
-        if error == OK:
-            return json.data
-    
-    return {}
-
-func apply_input_settings(settings: Dictionary):
-    # 应用输入设置
-    for action_name in settings:
-        var events_data = settings[action_name]
-        
-        if InputMap.has_action(action_name):
-            InputMap.erase_action(action_name)
-        
-        InputMap.add_action(action_name)
-        
-        for event_data in events_data:
-            var event = _deserialize_event(event_data)
-            if event:
-                InputMap.action_add_event(action_name, event)
-
-func _deserialize_event(data: Dictionary) -> InputEvent:
-    # 反序列化事件
-    var event_type = data.get("type", "")
-    
-    match event_type:
-        "InputEventKey":
-            var event = InputEventKey.new()
-            event.keycode = data.get("keycode", 0)
-            return event
-        "InputEventMouseButton":
-            var event = InputEventMouseButton.new()
-            event.button_index = data.get("button_index", 0)
-            return event
-        "InputEventJoypadButton":
-            var event = InputEventJoypadButton.new()
-            event.button_index = data.get("button_index", 0)
-            return event
-    
-    return null
-
-func _serialize_event(event: InputEvent) -> Dictionary:
-    # 序列化事件
-    var data = {"type": event.get_class()}
-    
-    if event is InputEventKey:
-        data["keycode"] = event.keycode
-    elif event is InputEventMouseButton:
-        data["button_index"] = event.button_index
-    elif event is InputEventJoypadButton:
-        data["button_index"] = event.button_index
-    
-    return data
+	return data
 ```
 
 ---
@@ -1095,96 +1034,31 @@ func load_input_settings():
 ### 6.3 完整输入系统
 
 ```gdscript
-# 完整输入系统
-class_name FullInputSystem
-
-extends AdvancedInputManager
-
-@export var enable_input_logging: bool = false
-var input_log: Array = []
-
-func _ready():
-    super._ready()
-    load_input_settings()
-
-func _input(event):
-    super._input(event)
-    
-    if enable_input_logging:
-        _log_input(event)
-
-func _log_input(event: InputEvent):
-    input_log.append({
-        "time": Time.get_ticks_msec(),
-        "type": event.get_class(),
-        "data": _serialize_event_data(event)
-    })
-    
-    # 限制日志大小
-    if input_log.size() > 1000:
-        input_log.pop_front()
+extends Node
 
 func _serialize_event_data(event: InputEvent) -> Dictionary:
-    var data = {}
-    
-    if event is InputEventKey:
-        data["keycode"] = event.keycode
-        data["pressed"] = event.pressed
-    elif event is InputEventMouseButton:
-        data["button"] = event.button_index
-        data["position"] = event.position
-        data["pressed"] = event.pressed
-    elif event is InputEventMouseMotion:
-        data["position"] = event.position
-        data["relative"] = event.relative
-    elif event is InputEventAction:
-        data["action"] = event.action
-        data["pressed"] = event.pressed
-    
-    return data
+	var data: Dictionary = {}
 
-func get_input_log() -> Array:
-    return input_log.duplicate()
+	# is 只做运行时判断，不会收窄静态类型；先 as 成对应子类再读专属字段
+	if event is InputEventKey:
+		var key_ev := event as InputEventKey
+		data["keycode"] = key_ev.keycode
+		data["pressed"] = key_ev.pressed
+	elif event is InputEventMouseButton:
+		var mb_ev := event as InputEventMouseButton
+		data["button"] = mb_ev.button_index
+		data["position"] = mb_ev.position
+		data["pressed"] = mb_ev.pressed
+	elif event is InputEventMouseMotion:
+		var mm_ev := event as InputEventMouseMotion
+		data["position"] = mm_ev.position
+		data["relative"] = mm_ev.relative
+	elif event is InputEventAction:
+		var act_ev := event as InputEventAction
+		data["action"] = act_ev.action
+		data["pressed"] = act_ev.pressed
 
-func clear_input_log():
-    input_log.clear()
-
-func export_input_log():
-    # 导出输入日志
-    var file = FileAccess.open("user://input_log.json", FileAccess.WRITE)
-    if file:
-        file.store_string(JSON.stringify(input_log, "  "))
-        file.close()
-
-func get_input_stats() -> Dictionary:
-    # 获取输入统计
-    var stats = {
-        "keyboard_events": 0,
-        "mouse_events": 0,
-        "gamepad_events": 0,
-        "action_events": 0
-    }
-    
-    for entry in input_log:
-        match entry.type:
-            "InputEventKey":
-                stats.keyboard_events += 1
-            "InputEventMouseButton", "InputEventMouseMotion":
-                stats.mouse_events += 1
-            "InputEventJoypadButton", "InputEventJoypadMotion":
-                stats.gamepad_events += 1
-            "InputEventAction":
-                stats.action_events += 1
-    
-    return stats
-
-func print_input_stats():
-    var stats = get_input_stats()
-    print("Input Statistics:")
-    print("- Keyboard Events: ", stats.keyboard_events)
-    print("- Mouse Events: ", stats.mouse_events)
-    print("- Gamepad Events: ", stats.gamepad_events)
-    print("- Action Events: ", stats.action_events)
+	return data
 ```
 
 ---

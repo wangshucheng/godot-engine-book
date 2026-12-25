@@ -226,7 +226,7 @@ func _validate_path(path: String) -> bool:
     return true
 
 func _format_timestamp() -> String:
-    return Time.get_datetime_string_from_unix(Time.get_unix_time())
+    return Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system()), true)
 ```
 
 ---
@@ -480,7 +480,7 @@ func _clear_status(delay: float) -> void:
 # 3. 使用确认对话框
 func dangerous_action() -> void:
     var dialog := ConfirmationDialog.new()
-    dialog.title_text = "Confirm Action"
+    dialog.title = "Confirm Action"  # Window.title
     dialog.dialog_text = "Are you sure you want to perform this action?"
     dialog.confirmed.connect(_on_action_confirmed)
     add_child(dialog)
@@ -518,7 +518,9 @@ func custom_notification(message: String, title: String = "Notification") -> voi
     var dialog := PopupPanel.new()
     # ⚠️ PopupPanel 没有 title_text（那是 Window 的属性）
     dialog.title = title
-    dialog.modal = true
+    # Godot 4 没有 modal 属性，独占并拦截父窗口输入用 exclusive（需配合 transient）
+    dialog.transient = true
+    dialog.exclusive = true
 
     var vbox := VBoxContainer.new()
     dialog.add_child(vbox)
@@ -665,7 +667,7 @@ class CustomError extends RefCounted:
 # 5. 错误日志
 func log_error(error: Variant, context: String = "") -> void:
     var error_log := {
-        "timestamp": Time.get_datetime_string_from_unix(Time.get_unix_time()),
+        "timestamp": Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system()), true),
         "error": error,
         "context": context,
         "stack_trace": get_stack(),
@@ -798,7 +800,7 @@ func _restore_state(state: Variant) -> void:
 func report_error(error: Variant, recoverable: bool = true) -> void:
     var error_report := {
         "error": error,
-        "timestamp": Time.get_unix_time(),
+        "timestamp": Time.get_unix_time_from_system(),
         "recoverable": recoverable,
         "user_action": "Please try again or contact support",
     }

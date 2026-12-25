@@ -264,14 +264,14 @@ func _test_scene_tree_creation() -> Dictionary:
     var scene := SceneTree.new()
     var root := Node.new()
     root.name = "Root"
-    scene.add_child(root)
+    scene.root.add_child(root)  # SceneTree 没有 add_child，挂到根窗口 root 下
 
     for i in range(1000):
         var node := Node.new()
         node.name = "Node" + str(i)
         root.add_child(node)
 
-    scene.queue_free()
+    root.queue_free()  # 释放测试节点树（SceneTree 没有 Node 的 queue_free）
 
     var end_time := Time.get_ticks_msec()
 
@@ -369,7 +369,7 @@ func _optimize_process_nodes(scene: Node) -> void:
     # 优化 process 节点
     for child in scene.get_children():
         if child.get_process_mode() != Node.PROCESS_MODE_DISABLED:
-            child.set_process_mode(Node.PROCESS_MODE_IDLE)
+            child.set_process_mode(Node.PROCESS_MODE_PAUSABLE)  # 4.x 为 PROCESS_MODE_PAUSABLE（3.x 叫 PROCESS_MODE_IDLE）
 ```
 
 ### 2.2 资源加载优化
@@ -783,7 +783,7 @@ func _ready() -> void:
 
 func generate_performance_report() -> Dictionary:
     report_data = {
-        "timestamp": Time.get_unix_time(),
+        "timestamp": Time.get_unix_time_from_system(),
         "metrics": _get_performance_metrics(),
         "hotspots": _get_performance_hotspots(),
         "recommendations": _get_optimization_recommendations(),

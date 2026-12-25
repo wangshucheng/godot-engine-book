@@ -507,10 +507,11 @@ func _ready():
 
 func _process(delta):
     # 好：使用缓存
-    cached_node.do_something()
+    if cached_node and cached_node.has_method("do_something"):
+        cached_node.call("do_something")
     
     # 避免：每次查找
-    # get_node(cached_node_path).do_something()
+    # get_node(cached_node_path).call("do_something")
 
 # 3. 避免不必要的分配
 func optimized_loop():

@@ -552,9 +552,9 @@ func create_sliding_door_2d():
     var groove = GrooveJoint2D.new()
     groove.node_a = track.get_path()
     groove.node_b = door.get_path()
-    groove.groove_a = Vector2(-1, 0)
-    groove.groove_b = Vector2(1, 0)
-    groove.anchor_a = Vector2(0, 0)
+    # GrooveJoint2D 的滑槽沿关节自身局部 Y 轴延伸：用 length 指定槽长，initial_offset 指定初始锚点偏移
+    groove.length = 200.0
+    groove.initial_offset = 0.0
     
     track.add_child(door)
     track.add_child(groove)
@@ -573,8 +573,8 @@ func create_damped_spring():
     var spring = DampedSpringJoint2D.new()
     spring.node_a = body_a.get_path()
     spring.node_b = body_b.get_path()
-    spring.anchor_a = Vector2(0, 0)
-    spring.anchor_b = Vector2(0, 0)
+    # 弹簧两端锚点由所连接节点与关节位置决定（没有 anchor_a/anchor_b 属性）；length 是最大拉伸长度
+    spring.length = 100.0
     spring.rest_length = 2.0
     spring.stiffness = 10.0
     spring.damping = 0.5
@@ -1023,7 +1023,8 @@ func _on_body_entered(other: Node) -> void:
         return
     # 用撞击者的动量近似冲量
     if other is RigidBody3D:
-        var momentum := other.linear_velocity.length() * other.mass
+        var rb := other as RigidBody3D
+        var momentum := rb.linear_velocity.length() * rb.mass
         if momentum > break_impulse:
             _break_joint("Impact momentum exceeded: " + str(momentum))
 

@@ -485,7 +485,7 @@ func _ready() -> void:
 
 func _on_body_entered(body: Node2D) -> void:
 	if body is Player:
-		body.take_damage(damage)
+		body.call("take_damage", damage)  # body 静态类型为 Node2D，自定义方法用 call 调用
 ```
 
 ```gdscript
