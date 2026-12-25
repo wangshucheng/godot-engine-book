@@ -520,6 +520,8 @@ var axis_deadzone: float = 0.1
 var trigger_threshold: float = 0.5
 
 func _ready():
+    # 4.x 没有 InputEventJoypadConnection：手柄插拔走 Input 的 joy_connection_changed 信号
+    Input.joy_connection_changed.connect(_on_joy_connection_changed)
     # 检测已连接的手柄
     for device in range(8):
         if Input.is_joy_known(device):
@@ -530,8 +532,6 @@ func _input(event):
         _handle_gamepad_button(event)
     elif event is InputEventJoypadMotion:
         _handle_gamepad_motion(event)
-    elif event is InputEventJoypadConnection:
-        _handle_gamepad_connection(event)
 
 func _handle_gamepad_button(event: InputEventJoypadButton):
     var device = event.device
@@ -553,10 +553,8 @@ func _handle_gamepad_motion(event: InputEventJoypadMotion):
     
     gamepad_axis_moved.emit(device, axis, value)
 
-func _handle_gamepad_connection(event: InputEventJoypadConnection):
-    var device = event.device
-    
-    if event.connected:
+func _on_joy_connection_changed(device: int, connected: bool):
+    if connected:
         _on_gamepad_connected(device)
     else:
         _on_gamepad_disconnected(device)
@@ -588,7 +586,7 @@ func is_button_pressed(device: int, button: int) -> bool:
 
 **设备热插拔**
 
-Godot 4 通过 `InputEventJoypadConnection` 事件通知手柄插拔，上面的 `_handle_gamepad_connection()` 已经处理了它。除此之外还有两个更省事的接口：
+Godot 4 **没有**专门的手柄插拔输入事件：插拔由 `Input` 的 `joy_connection_changed(device, connected)` 信号通知，上面的 `_on_joy_connection_changed()` 已经处理了它。除此之外还有两个更省事的接口：
 
 ```gdscript
 # 列出当前已连接的手柄设备 ID（不需要自己维护列表）
@@ -603,7 +601,7 @@ var guid := Input.get_joy_guid(device_id)
 var name := Input.get_joy_name(device_id)
 ```
 
-注意 `Input.get_connected_joypads()` 返回的是**当前**连接列表，手柄被拔掉后立刻就会消失；要在拔掉时做清理，仍然要监听 `InputEventJoypadConnection`。
+注意 `Input.get_connected_joypads()` 返回的是**当前**连接列表，手柄被拔掉后立刻就会消失；要在拔掉时做清理，仍然要监听 `Input.joy_connection_changed`。
 
 ---
 
@@ -1237,7 +1235,7 @@ func print_input_stats():
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,100 字（不含代码块）（不含代码块）*  
+*字数：约 1,100 字（不含代码块）*  
 *状态：✅ 完成*  
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）

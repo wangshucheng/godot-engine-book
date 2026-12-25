@@ -1236,5 +1236,5 @@ func generate_template_report(template_name: String) -> Dictionary:
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 900 字（不含代码块）（不含代码块）*  
+*字数：约 900 字（不含代码块）*  
 *状态：✅ 完成*

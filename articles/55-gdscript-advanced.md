@@ -1,6 +1,6 @@
 # 第 55 篇：GDScript 进阶
 
-> **本卷定位**: 第七卷 脚本系统（5 篇）  
+> **本卷定位**: 第七卷 脚本系统（4 篇）  
 > **前置知识**: 第 54 章 脚本系统  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
@@ -689,9 +689,10 @@ func connect_once():
         is_connected = true
 
 # 5. 节点查找缓存
+#    （同一脚本只能有一个 _process，缓存写法这里单列成函数示意）
 @onready var cached_node: Node = get_node("Path/To/Node")
 
-func _process(delta):
+func _process_cached_node():
     # 好：使用缓存
     cached_node.do_something()
     
@@ -1085,7 +1086,7 @@ func has_save() -> bool:
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 700 字（不含代码块）（不含代码块）*  
+*字数：约 700 字（不含代码块）*  
 *状态：✅ 完成*  
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）

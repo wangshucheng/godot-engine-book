@@ -1,6 +1,6 @@
 # 第 32 篇：物理性能优化
 
-> **本卷定位**: 第三卷 物理系统（10 篇）  
+> **本卷定位**: 第三卷 物理系统（14 篇）  
 > **前置知识**: 第 31 章 破坏系统  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
@@ -576,32 +576,41 @@ func generate_report() -> void:
 ### 6.1 物理对象池
 
 ```gdscript
-# 物理对象池
+# 物理对象池：刚体池见第 24 篇 9.2 节，关节池见本篇 4.2 节
 class_name PhysicsObjectPool
 
-var rigid_body_pool: PhysicsRigidBodyPool
+extends Node
+
+@export var body_scene: PackedScene
+@export var joint_scene: PackedScene
+
+var rigid_body_pool: RigidBodyPool
 var joint_pool: JointPool
 
 func _ready():
-    # 初始化池
-    rigid_body_pool = PhysicsRigidBodyPool.new(RigidBody3D.new(), 100)
-    joint_pool = JointPool.new(HingeJoint3D.new(), 50)
+    # 两个池的构造参数都是「场景 + 初始数量」
+    rigid_body_pool = RigidBodyPool.new(body_scene, 100)
+    joint_pool = JointPool.new(joint_scene, 50)
 
 func create_rigid_body(position: Vector3) -> RigidBody3D:
-    return rigid_body_pool.get_rigid_body(position)
+    return rigid_body_pool.get_body(position)
 
-func return_rigid_body(body: RigidBody3D):
-    rigid_body_pool.return_rigid_body(body)
+func return_rigid_body(body: RigidBody3D) -> void:
+    rigid_body_pool.return_body(body)
 
-func create_joint(node_a: Node3D, node_b: Node3D) -> RigidBody3D:
+func create_joint(node_a: Node3D, node_b: Node3D) -> Joint3D:
     return joint_pool.get_joint(node_a, node_b)
 
-func return_joint(joint: RigidBody3D):
+func return_joint(joint: Joint3D) -> void:
     joint_pool.return_joint(joint)
 
-func cleanup():
-    rigid_body_pool.cleanup_pool()
+func cleanup() -> void:
     joint_pool.cleanup_pool()
+    # RigidBodyPool 没有 cleanup_pool()，直接释放池内实例
+    for body in rigid_body_pool.pool:
+        if is_instance_valid(body):
+            body.queue_free()
+    rigid_body_pool.pool.clear()
 ```
 
 ### 6.2 分层管理

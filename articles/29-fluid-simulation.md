@@ -1,6 +1,6 @@
 # 第 29 篇：流体模拟
 
-> **本卷定位**: 第三卷 物理系统（10 篇）  
+> **本卷定位**: 第三卷 物理系统（14 篇）  
 > **前置知识**: 第 28 章 车辆物理  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
@@ -245,6 +245,7 @@ extends MeshInstance3D
 @export var wave_frequency: float = 1.0
 
 var mesh_data: ArrayMesh
+var surface_arrays: Array = []
 var vertices: PackedVector3Array
 var time = 0.0
 
@@ -282,12 +283,12 @@ func create_water_mesh():
             indices.append(i3)
             indices.append(i4)
     
-    var arrays = []
-    arrays.resize(ArrayMesh.ARRAY_MAX)
-    arrays[ArrayMesh.ARRAY_VERTEX] = vertices
-    arrays[ArrayMesh.ARRAY_INDEX] = indices
+    surface_arrays = []
+    surface_arrays.resize(ArrayMesh.ARRAY_MAX)
+    surface_arrays[ArrayMesh.ARRAY_VERTEX] = vertices
+    surface_arrays[ArrayMesh.ARRAY_INDEX] = indices
     
-    mesh_data.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    mesh_data.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface_arrays)
 
 func _process(delta):
     time += delta * wave_speed
@@ -309,7 +310,11 @@ func update_waves():
         
         updated_vertices.append(Vector3(x, height, z))
     
-    mesh_data.surface_set_arrays(0, [updated_vertices])
+    # 4.x 的 ArrayMesh 没有 surface_set_arrays()：改顶点要重建表面
+    # （surface_update_vertex_region() 要传原始字节，教学示例用重建更直观）
+    surface_arrays[ArrayMesh.ARRAY_VERTEX] = updated_vertices
+    mesh_data.clear_surfaces()
+    mesh_data.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface_arrays)
 ```
 
 ### 3.2 浮力系统

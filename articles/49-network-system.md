@@ -656,53 +656,74 @@ var connected: bool = false
 func _ready():
     http = HTTPClient.new()
 
-func _process(delta):
-    http.poll()
+# Godot 4 没有 URI 类：主机 / 端口 / 路径要自己从 URL 里切
+# tls 为 null 表示 http；https 需要 TLSOptions.client()
+func _parse_url(url: String) -> Dictionary:
+    var rest := url
+    var scheme := "http"
+    var sep := rest.find("://")
+    if sep != -1:
+        scheme = rest.substr(0, sep)
+        rest = rest.substr(sep + 3)
     
-    var status = http.get_status()
-    match status:
-        HTTPClient.STATUS_CONNECTING:
-            pass
-        HTTPClient.STATUS_CONNECTED:
-            connected = true
-        HTTPClient.STATUS_REQUESTING:
-            pass
-        HTTPClient.STATUS_BODY:
-            # 处理响应体
-            # HTTPRequest 没有 get_response_body_as_string()，
-            # 响应体要从 request_completed 信号给的字节数组里取
-            var response = body.get_string_from_utf8()
-            _on_response(response)
-        HTTPClient.STATUS_DISCONNECTED:
-            connected = false
+    var slash := rest.find("/")
+    var host_port := rest if slash == -1 else rest.substr(0, slash)
+    var path := "/" if slash == -1 else rest.substr(slash)
+    var host := host_port
+    var port := 443 if scheme == "https" else 80
+    var colon := host_port.rfind(":")
+    if colon != -1:
+        host = host_port.substr(0, colon)
+        port = int(host_port.substr(colon + 1))
+    
+    var tls: TLSOptions = TLSOptions.client() if scheme == "https" else null
+    return {"host": host, "port": port, "path": path, "tls": tls}
 
-func request(url: String, method: int = HTTPClient.METHOD_GET, headers: PackedStringArray = [], body: String = ""):
-    # 发送请求
-    var uri = URI.new()
-    uri.parse(url)
+# 整个请求过程都是异步的：不要再在 _process() 里 poll()，否则同一帧会 poll 两次
+func request(url: String, method: int = HTTPClient.METHOD_GET, headers: PackedStringArray = [], body: String = "") -> void:
+    var parts := _parse_url(url)
+    var err := http.connect_to_host(parts.host, parts.port, parts.tls)
+    if err != OK:
+        push_error("connect_to_host 失败：%s" % error_string(err))
+        return
     
-    http.connect_to_host(uri.get_host(), uri.get_port())
-    
-    # 等待连接
-    while http.get_status() == HTTPClient.STATUS_CONNECTING or http.get_status() == HTTPClient.STATUS_CONNECTED:
+    # 等待域名解析与 TCP 建连完成
+    while http.get_status() in [HTTPClient.STATUS_RESOLVING, HTTPClient.STATUS_CONNECTING]:
         http.poll()
         await get_tree().process_frame
     
-    # 构造相对路径：主机与端口已经由 connect_to_host() 指定，
+    if http.get_status() != HTTPClient.STATUS_CONNECTED:
+        push_error("连接失败，状态：%d" % http.get_status())
+        return
+    
+    # 主机与端口已经由 connect_to_host() 指定，
     # HTTPClient.request() 的 url 参数必须是「路径 + 查询串」，
     # 传完整 URL 会拼出 "GET https://host/path HTTP/1.1" 这样的非法请求行。
-    var path := uri.get_path()
-    if path.is_empty():
-        path = "/"
-    var query := uri.get_query()
-    if not query.is_empty():
-        path += "?" + query
+    err = http.request(method, parts.path, headers, body)
+    if err != OK:
+        push_error("request 失败：%s" % error_string(err))
+        return
     
-    # 发送请求
-    if method == HTTPClient.METHOD_GET:
-        http.request(method, path, headers)
-    else:
-        http.request(method, path, headers, body)
+    while http.get_status() == HTTPClient.STATUS_REQUESTING:
+        http.poll()
+        await get_tree().process_frame
+    
+    if not http.has_response():
+        push_error("没有响应")
+        return
+    
+    # 响应体要自己按块读：HTTPClient 没有「一次取完整 body」的方法
+    var chunks := PackedByteArray()
+    while http.get_status() == HTTPClient.STATUS_BODY:
+        http.poll()
+        var chunk := http.read_response_body_chunk()
+        if chunk.is_empty():
+            await get_tree().process_frame
+        else:
+            chunks.append_array(chunk)
+    
+    connected = http.get_status() == HTTPClient.STATUS_CONNECTED
+    _on_response(chunks.get_string_from_utf8())
 
 func _on_response(response: String):
     print("Response: ", response)
@@ -1485,7 +1506,7 @@ func print_stats():
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 2,400 字（不含代码块）（不含代码块）*  
+*字数：约 2,400 字（不含代码块）*  
 *状态：✅ 完成*  
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）

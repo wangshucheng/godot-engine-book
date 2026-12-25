@@ -92,7 +92,7 @@
 * [65. 编辑器自动化](/articles/65-editor-automation.md)
 * [66. 编辑器扩展模板](/articles/66-editor-extension-templates.md)
 * [67. 编辑器扩展最佳实践](/articles/67-editor-extension-best-practices.md)
-* [68. 第八卷总结与自查清单](/articles/68-project-summary.md)
+* [68. 项目总结](/articles/68-project-summary.md)
 
 * **引擎扩展开发**
 

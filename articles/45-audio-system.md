@@ -425,7 +425,6 @@ func initialize_audio_buses():
         idx += 1
 
 func update_bus_settings():
-func update_bus_settings():
     # 更新总线设置
     var audio_server = AudioServer
     var idx = 0
@@ -1235,7 +1234,7 @@ func update(dt):
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 600 字（不含代码块）（不含代码块）*  
+*字数：约 600 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

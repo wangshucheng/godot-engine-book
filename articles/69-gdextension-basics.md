@@ -1010,7 +1010,7 @@ motion_sprite.position_changed.connect(_on_motion_sprite_position_changed)
 ---
 
 *写作时间：2026-08-27*  
-*字数：约 4,800 字（不含代码块）（不含代码块）*  
+*字数：约 4,800 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

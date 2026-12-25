@@ -124,7 +124,7 @@ torch.light_angular_distance = 1.5
 add_child(torch)
 ```
 
-> `shadow_max_distance` 是 **OmniLight3D / SpotLight3D** 的属性（点光/聚光的衰减距离）；平行光在 4.3 里只有 `directional_shadow_max_distance`、`directional_shadow_split_1/2/3`、`directional_shadow_fade_start`、`directional_shadow_pancake_size`、`directional_shadow_blend_splits` 这几个 `directional_shadow_*` 成员。
+> 4.7.2 里**没有** `shadow_max_distance` 这个成员——点光、聚光、平行光都没有。点光/聚光的阴影范围跟着 `omni_range` / `spot_range` 走；平行光则用 `directional_shadow_max_distance`、`directional_shadow_split_1/2/3`、`directional_shadow_fade_start`、`directional_shadow_pancake_size`、`directional_shadow_blend_splits` 这几个 `directional_shadow_*` 成员。
 
 ### 1.4 平行光的专属参数
 

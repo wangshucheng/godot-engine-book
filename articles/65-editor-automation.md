@@ -1112,5 +1112,5 @@ godot --headless --path . --script res://addons/my_plugin/tests/test_rules.gd
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,600 字（不含代码块）（不含代码块）*  
+*字数：约 1,600 字（不含代码块）*  
 *状态：✅ 完成*

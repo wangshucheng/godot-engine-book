@@ -580,18 +580,16 @@ func _cleanup_cache():
 ---
 
 *写作时间：2026-03-21*  
-*字数：约 700 字（不含代码块）（不含代码块）（不含代码块）*  
+*字数：约 700 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [2D 粒子](https://docs.godotengine.org/en/stable/tutorials/2d/2d_particles.html)、[粒子材质](https://docs.godotengine.org/en/stable/tutorials/2d/2d_particles.html)
-- **类参考**: [GPUParticles2D](https://docs.godotengine.org/en/stable/classes/class_gpuparticles2d.html)、[CPUParticles2D](https://docs.godotengine.org/en/stable/classes/class_cpuparticles2d.html)、[ParticleProcessMaterial](https://docs.godotengine.org/en/stable/classes/class_particleprocessmaterial.html)
-- **源码位置**: `scene/2d/gpu_particles_2d.cpp`、`scene/resources/particle_process_material.cpp`
-
----
+- **官方文档**: [动画系统](https://docs.godotengine.org/en/stable/tutorials/animation/index.html)、[AnimationTree](https://docs.godotengine.org/en/stable/tutorials/animation/animation_tree.html)
+- **类参考**: [AnimationTree](https://docs.godotengine.org/en/stable/classes/class_animationtree.html)、[Skeleton3D](https://docs.godotengine.org/en/stable/classes/class_skeleton3d.html)、[MeshInstance3D](https://docs.godotengine.org/en/stable/classes/class_meshinstance3d.html)
+- **源码位置**: `scene/animation/animation_mixer.cpp`、`scene/animation/animation_player.cpp`、`scene/3d/skeleton_3d.cpp`
 
 ---
 

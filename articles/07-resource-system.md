@@ -320,7 +320,14 @@ func get_display_name() -> String:
 
 ### 7.2 自定义 ResourceFormatLoader
 
-让引擎识别自定义扩展名（`.lvldata`）：
+让引擎识别自定义扩展名（`.lvldata`）。先定义加载器要返回的资源类型（与 `ItemData` 同理，只多一个装文本的字段）：
+
+```gdscript
+class_name LevelData
+extends Resource
+
+@export var data: String = ""
+```
 
 ```gdscript
 class_name LevelDataLoader

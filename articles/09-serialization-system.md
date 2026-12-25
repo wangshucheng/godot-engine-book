@@ -332,7 +332,7 @@ shape = SubResource("SphereShape3D_body")
 > ⚠️ 这个示例里有三处很容易写错的地方：
 >
 > 1. **`SubResource()` 引用必须先有定义**。`mesh = SubResource("SphereMesh")` 只有在文件里存在 `[sub_resource type="SphereMesh" id="SphereMesh"]` 块时才有效，否则加载会直接失败。
-> 2. **`material/0` 是"属性路径"写法，表示数组的第 0 个元素**，它的类型由属性本身决定——`MeshInstance3D.material` 是 `Material` 数组，**不能**塞进一个 `Texture2D`。把纹理挂到网格上，正确路径是"先建一个 `StandardMaterial3D` 子资源，用它的 `albedo_texture` 引用纹理，再让 `SphereMesh.material` 指向这个材质子资源"。
+> 2. **`material/0` 是"属性路径"写法，表示数组的第 0 个元素**，它的类型由属性本身决定——`ArrayMesh` 的每个表面各有一份 `Material`（序列化成 `material/0`、`material/1`…），`PrimitiveMesh.material` 则是单个 `Material`，两者都**不能**塞进一个 `Texture2D`；`MeshInstance3D` 本身并没有 `material` 属性，它只管 `mesh`、`material_override` 与 `surface_material_override/<i>`。把纹理挂到网格上，正确路径是"先建一个 `StandardMaterial3D` 子资源，用它的 `albedo_texture` 引用纹理，再让 `SphereMesh.material` 指向这个材质子资源"。
 > 3. **`load_steps` 是给加载器看的资源计数提示**。4.7.2 的 `ResourceFormatSaverTextInstance::save()` 里写得很直白：`int load_steps = saved_resources.size() + external_resources.size();`——即**子资源数 + 外部资源数**，并且只有 `load_steps > 1` 时才会写进文件头。上面这个示例是 2 个外部资源 + 3 个子资源 = 5。
 
 ### 4.2 .tres 格式（资源）
