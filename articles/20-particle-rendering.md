@@ -1,4 +1,4 @@
-# 第 20 篇：粒子渲染
+# 第 20 篇：粒子系统
 
 > **本章导读**：粒子是渲染系统里最容易「看起来很贵」的模块。本章把 Godot 4.x 的粒子拆成三层讲清楚：
 > **节点层**（`GPUParticles2D` / `GPUParticles3D` / `CPUParticles2D` / `CPUParticles3D` 四个节点各自的职责与取舍）、
@@ -6,6 +6,7 @@
 > **渲染层**（`draw_pass_1..4`、`BILLBOARD_PARTICLES` 广告牌、粒子拖尾）。
 > 读完你应该能独立回答三个问题：为什么 Compatibility 渲染器里 GPU 粒子不出画面；同一个特效该选 GPU 还是 CPU 粒子；
 > 怎么用 `shader_type particles` 写自定义粒子着色器（`CUSTOM` / `COLOR` / `VELOCITY` / `MASS` / `ACTIVE` 等内置量）。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 17 篇《GDShader 语言》、第 19 篇《后处理效果》。
 > **难度**：进阶。
 
@@ -1024,7 +1025,7 @@ func _report() -> void:
 
 ---
 
-**上一篇**: [第 19 篇：后处理效果](/articles/19-post-processing-effects.md)
+**上一篇**: [第 19 篇：后处理效果](/articles/19-post-processing-effects.md)  
 **下一篇**: [第 21 篇：渲染性能优化](/articles/21-performance-optimization.md)
 
 ---

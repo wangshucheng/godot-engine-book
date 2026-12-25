@@ -1,6 +1,6 @@
 # 第 67 篇：编辑器扩展最佳实践
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
 > **前置知识**: 第 66 章 编辑器扩展模板  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
@@ -1496,11 +1496,12 @@ func _save_user_data(data: Dictionary) -> void:
 
 ## 📋 下一章预告
 
-**第 68 篇：项目总结**
+**第 69 篇：GDExtension 架构与入门**
 
-- 全书分卷回顾
-- 学习路径建议
-- 常见问题速查
+- GDExtension 架构与 C API 函数表桥接
+- 开发环境搭建与第一个可加载扩展
+- godot-cpp 类注册、属性与信号绑定
+- compatibility_minimum 与兼容性配置
 
 ---
 
@@ -1508,8 +1509,8 @@ func _save_user_data(data: Dictionary) -> void:
 
 ---
 
-**上一篇**: [第 66 篇：编辑器扩展模板](/articles/66-editor-extension-templates.md)
-**下一篇**: [第 68 篇：项目总结](/articles/68-project-summary.md)
+**上一篇**: [第 66 篇：编辑器扩展模板](/articles/66-editor-extension-templates.md)  
+**下一篇**: [第 69 篇：GDExtension 架构与入门](/articles/69-gdextension-basics.md)
 
 ---
 

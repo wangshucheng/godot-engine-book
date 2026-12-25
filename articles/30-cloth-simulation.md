@@ -1387,7 +1387,7 @@ func on_frozen():
 
 ---
 
-**上一篇**: [第 29 篇：流体模拟](/articles/29-fluid-simulation.md)
+**上一篇**: [第 29 篇：流体模拟](/articles/29-fluid-simulation.md)  
 **下一篇**: [第 31 篇：破坏系统](/articles/31-destruction-systems.md)
 
 ---

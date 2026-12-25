@@ -1423,7 +1423,7 @@ PhysicsServer3D.joint_set_solver_priority(j_rid, 10)
 
 ---
 
-**上一篇**: [第 26 篇：物理材质](/articles/26-physics-material.md)
+**上一篇**: [第 26 篇：物理材质](/articles/26-physics-material.md)  
 **下一篇**: [第 28 篇：车辆物理](/articles/28-vehicle-physics.md)
 
 ---

@@ -689,7 +689,7 @@ func _on_animation_finished(anim_name: StringName) -> void:
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 37 篇：动画系统基础](/articles/37-animation-system-basics.md)
+**上一篇**: [第 37 篇：动画系统基础](/articles/37-animation-system-basics.md)  
 **下一篇**: [第 39 篇：动画混合](/articles/39-animation-blending.md)
 
 ---

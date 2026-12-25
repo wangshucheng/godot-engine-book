@@ -1,6 +1,6 @@
 # 第 71 篇：引擎 C++ 自定义模块开发
 
-> **本卷定位**: 引擎扩展开发卷  
+> **本卷定位**: 第九卷 引擎扩展开发（4 篇）  
 > **前置知识**: C++ 基础、SCons 构建工具、Godot 对象系统（第 5 篇）、GDExtension 概念  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家
 
@@ -940,7 +940,7 @@ scons platform=windows target=editor tests=yes -j8
 
 ---
 
-**上一篇**: [第 70 篇：GDExtension 进阶开发](/articles/70-gdextension-advanced.md)
+**上一篇**: [第 70 篇：GDExtension 进阶开发](/articles/70-gdextension-advanced.md)  
 **下一篇**: [第 72 篇：自定义模块 vs GDExtension 选型与实战](/articles/72-modules-vs-gdextension.md)
 
 ---

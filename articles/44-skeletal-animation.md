@@ -669,7 +669,7 @@ func _is_keep_bone(bone_name: String) -> bool:
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 43 篇：动画状态机](/articles/43-animation-state-machine.md)
+**上一篇**: [第 43 篇：动画状态机](/articles/43-animation-state-machine.md)  
 **下一篇**: [第 42 篇：动画性能优化](/articles/42-particle-system.md)
 
 ---

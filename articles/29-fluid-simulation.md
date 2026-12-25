@@ -1202,7 +1202,7 @@ func get_viscosity(shear_stress: float, shear_rate: float) -> float:
 
 ---
 
-**上一篇**: [第 28 篇：车辆物理](/articles/28-vehicle-physics.md)
+**上一篇**: [第 28 篇：车辆物理](/articles/28-vehicle-physics.md)  
 **下一篇**: [第 30 篇：布料模拟](/articles/30-cloth-simulation.md)
 
 ---

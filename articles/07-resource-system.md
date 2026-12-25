@@ -2,6 +2,7 @@
 
 > **本章导读**：场景、材质、音频、脚本在 Godot 里都是**资源**——它们共享同一套加载、缓存与引用语义。
 > 本章基于 `core/io/resource.cpp` 与 `resource_loader.cpp` 的真实实现，剖析资源的三重身份、`set_path()` 的五步流程与 `path_cache` 的双重含义、五种缓存模式、`local_to_scene` 的实际作用、`changed` 信号的线程安全边界，以及自定义 `ResourceFormatLoader` 的完整写法。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：第 4 篇《Godot 内存管理机制深度解析》、第 6 篇《Godot 信号系统深度解析》
 > **难度**：进阶。
 
@@ -436,7 +437,7 @@ load("res://x") → uid 解析 → (REUSE)查缓存 → remap → loader 加载
 
 ---
 
-**上一篇**: [第 6 篇：Godot 信号系统深度解析](/articles/06-signal-system.md)
+**上一篇**: [第 6 篇：Godot 信号系统深度解析](/articles/06-signal-system.md)  
 **下一篇**: [第 8 篇：Godot 文件系统与跨平台架构](/articles/08-filesystem-platform.md)
 
 ---

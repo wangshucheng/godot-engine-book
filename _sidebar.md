@@ -28,7 +28,7 @@
 * [18. 2D 渲染](/articles/18-2d-rendering.md)
 * [19. 后处理效果](/articles/19-post-processing-effects.md)
 * [20. 粒子系统](/articles/20-particle-rendering.md)
-* [21. 性能优化](/articles/21-performance-optimization.md)
+* [21. 渲染性能优化](/articles/21-performance-optimization.md)
 * [22. 渲染调试工具](/articles/22-rendering-debug-tools.md)
 
 * **第三卷：物理系统**
@@ -81,7 +81,7 @@
 * [54. 脚本系统](/articles/54-script-system.md)
 * [55. GDScript 进阶](/articles/55-gdscript-advanced.md)
 * [56. 资源加载与缓存实战](/articles/56-resource-system.md)
-* [60. C# 集成和脚本优化](/articles/60-csharp-and-script-optimization.md)
+* [60. C# 集成和脚本性能优化](/articles/60-csharp-and-script-optimization.md)
 
 * **第八卷：编辑器扩展**
 
@@ -92,14 +92,17 @@
 * [65. 编辑器自动化](/articles/65-editor-automation.md)
 * [66. 编辑器扩展模板](/articles/66-editor-extension-templates.md)
 * [67. 编辑器扩展最佳实践](/articles/67-editor-extension-best-practices.md)
-* [68. 项目总结](/articles/68-project-summary.md)
 
-* **引擎扩展开发**
+* **第九卷：引擎扩展开发**
 
 * [69. GDExtension 架构与入门](/articles/69-gdextension-basics.md)
 * [70. GDExtension 进阶开发](/articles/70-gdextension-advanced.md)
 * [71. 引擎 C++ 自定义模块开发](/articles/71-custom-modules-cpp.md)
 * [72. 自定义模块 vs GDExtension 选型与实战](/articles/72-modules-vs-gdextension.md)
+
+* **全书总结**
+
+* [68. 项目总结](/articles/68-project-summary.md)
 
 * **附录**
 

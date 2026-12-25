@@ -1228,7 +1228,7 @@ func update(dt):
 
 ---
 
-**上一篇**: [第 42 篇：动画性能优化](/articles/42-particle-system.md)
+**上一篇**: [第 42 篇：动画性能优化](/articles/42-particle-system.md)  
 **下一篇**: [第 46 篇：音频播放器](/articles/46-audio-player.md)
 
 ---

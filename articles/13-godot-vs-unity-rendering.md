@@ -2,6 +2,7 @@
 
 > **本章导读**：两个引擎的渲染**机制**差异，远比 API 差异更值得先搞清楚——它决定了你从 Unity 迁移过来时哪些思路要整个换掉。
 > 本章给出三套渲染机制（Forward+ / Mobile / Compatibility）的逐项差异矩阵、GI 方案全景（LightmapGI / VoxelGI / LightmapProbe / ReflectionProbe / SDFGI / SSIL ↔ Unity 的 Lightmapping / Enlighten / Progressive Lightmapper / Light Probe Group / Adaptive Probe Volumes）、阴影与后处理全景、透明排序与剔除对照，最后收在**迁移清单、风险排序、执行顺序与坑位速查表**上。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 11 篇《Godot 渲染架构概述》、第 12 篇《Vulkan 渲染后端深度解析》。
 > **难度**：进阶。
 
@@ -915,7 +916,7 @@ GPU
 
 ---
 
-**上一篇**: [第 12 篇：Vulkan 渲染后端深度解析](/articles/12-vulkan-backend.md)
+**上一篇**: [第 12 篇：Vulkan 渲染后端深度解析](/articles/12-vulkan-backend.md)  
 **下一篇**: [第 14 篇：场景渲染流程](/articles/14-scene-rendering-flow.md)
 
 ---

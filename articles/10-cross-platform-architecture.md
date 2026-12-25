@@ -2,6 +2,7 @@
 
 > **本章导读**：「一键导出到桌面、移动、Web」背后是一整层平台抽象。
 > 本章梳理 Godot 支持的平台与各自的限制、`OS` / `DisplayServer` / `Engine` 构成的平台抽象层、导出系统的模板机制与项目设置的关系，并与 Unity 的跨平台方案对照。这是第一卷的最后一篇。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：第 8 篇《Godot 文件系统与跨平台架构》
 > **难度**：进阶。
 
@@ -454,7 +455,7 @@ Unity -batchmode -quit -projectPath . \
 
 ---
 
-**上一篇**: [第 9 篇：Godot 序列化系统深度解析](/articles/09-serialization-system.md)
+**上一篇**: [第 9 篇：Godot 序列化系统深度解析](/articles/09-serialization-system.md)  
 **下一篇**: [第 53 篇：输入系统](/articles/53-input-system.md)
 
 ---

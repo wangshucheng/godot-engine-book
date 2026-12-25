@@ -2,6 +2,7 @@
 
 > **本章导读**：Godot 有**两套**内存模型，混用它们是泄漏与崩溃的主要来源：节点随父节点释放，资源走引用计数。
 > 本章基于 `core/object/object.h` 与 `core/object/ref_counted.h` 的真实实现，讲清引用计数的工作原理、`Object` 的删除流程与通知顺序、资源缓存与 `path_cache` 的关系，以及怎样定位一次真实的内存泄漏。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：第 3 篇《Godot 场景树架构深度解析》
 > **难度**：进阶。
 
@@ -873,7 +874,7 @@ print(get_tree().get_node_count())
 
 ---
 
-**上一篇**: [第 3 篇：Godot 场景树架构深度解析](/articles/03-scene-tree-architecture.md)
+**上一篇**: [第 3 篇：Godot 场景树架构深度解析](/articles/03-scene-tree-architecture.md)  
 **下一篇**: [第 5 篇：Godot 对象系统深度解析](/articles/05-object-system.md)
 
 ---

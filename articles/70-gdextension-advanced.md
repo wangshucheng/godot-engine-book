@@ -1,6 +1,6 @@
 # 第 70 篇：GDExtension 进阶开发
 
-> **本卷定位**: 引擎扩展开发卷  
+> **本卷定位**: 第九卷 引擎扩展开发（4 篇）  
 > **前置知识**: GDExtension 入门（C++、SCons 构建、基础类注册），建议先读第七卷脚本系统  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家
 
@@ -1427,7 +1427,7 @@ func _exit_tree() -> void:
 
 ---
 
-**上一篇**: [第 69 篇：GDExtension 架构与入门](/articles/69-gdextension-basics.md)
+**上一篇**: [第 69 篇：GDExtension 架构与入门](/articles/69-gdextension-basics.md)  
 **下一篇**: [第 71 篇：引擎 C++ 自定义模块开发](/articles/71-custom-modules-cpp.md)
 
 ---

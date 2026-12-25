@@ -1414,7 +1414,7 @@ func update(dt):
 
 ---
 
-**上一篇**: [第 45 篇：音频系统](/articles/45-audio-system.md)
+**上一篇**: [第 45 篇：音频系统](/articles/45-audio-system.md)  
 **下一篇**: [第 47 篇：音频混合器](/articles/47-audio-mixer.md)
 
 ---

@@ -1210,7 +1210,7 @@ func _process(delta):
 
 ---
 
-**上一篇**: [第 30 篇：布料模拟](/articles/30-cloth-simulation.md)
+**上一篇**: [第 30 篇：布料模拟](/articles/30-cloth-simulation.md)  
 **下一篇**: [第 32 篇：物理性能优化](/articles/32-physics-performance-optimization.md)
 
 ---

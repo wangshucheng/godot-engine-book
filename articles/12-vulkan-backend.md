@@ -3,6 +3,7 @@
 > **摘要**：Godot 4.x 使用 Vulkan 作为主要渲染后端。本文将深入分析 Godot 的 Vulkan 实现、Forward+ 渲染器、Mobile 渲染器。
 >
 > **本章导读**：Vulkan 只是整条栈的最底层。引擎真正对外暴露的图形抽象是 `RenderingDevice`（脚本可用）与 `RenderingDeviceDriver`（C++ 纯虚接口），本章把这两层拆开讲：命令队列与命令池、屏障为什么是自动插入的、uniform set 与资源布局、纹理格式与用法位、显存与堆，以及一次 compute 派发从 SPIR-V 到提交的完整路径。读完本章，你能看懂 `drivers/vulkan/` 的两个类，能判断一个需求该不该下沉到 RD，也能在 Compatibility 与 headless 环境下正确降级。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 11 篇《Godot 渲染架构概述》。
 > **难度**：⭐⭐⭐⭐ 高级
 
@@ -1033,7 +1034,7 @@ func _to_stage_data(spirv: Dictionary) -> Array:
 
 ---
 
-**上一篇**: [第 11 篇：Godot 渲染架构概述](/articles/11-godot-rendering-architecture.md)
+**上一篇**: [第 11 篇：Godot 渲染架构概述](/articles/11-godot-rendering-architecture.md)  
 **下一篇**: [第 13 篇：Godot vs Unity 渲染对比](/articles/13-godot-vs-unity-rendering.md)
 
 ---

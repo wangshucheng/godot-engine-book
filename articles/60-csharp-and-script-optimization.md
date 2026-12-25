@@ -924,7 +924,7 @@ public class InventorySystem
 - 与 GDExtension 的配合
 
 
-**上一篇**: [第 56 篇：资源加载与缓存实战](/articles/56-resource-system.md)
+**上一篇**: [第 56 篇：资源加载与缓存实战](/articles/56-resource-system.md)  
 **下一篇**: [第 58 篇：插件开发](/articles/58-plugin-development.md)
 ---
 

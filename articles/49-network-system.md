@@ -1513,7 +1513,7 @@ func print_stats():
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 
-**上一篇**: [第 62 篇：音频分析和语音系统](/articles/62-audio-analysis-and-voice.md)
+**上一篇**: [第 62 篇：音频分析和语音系统](/articles/62-audio-analysis-and-voice.md)  
 **下一篇**: [第 50 篇：网络通信协议](/articles/50-network-protocols.md)
 ---
 

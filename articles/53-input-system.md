@@ -1241,7 +1241,7 @@ func print_input_stats():
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 
-**上一篇**: [第 10 篇：Godot 跨平台架构详解](/articles/10-cross-platform-architecture.md)
+**上一篇**: [第 10 篇：Godot 跨平台架构详解](/articles/10-cross-platform-architecture.md)  
 **下一篇**: [第 11 篇：Godot 渲染架构概述](/articles/11-godot-rendering-architecture.md)
 ---
 

@@ -1,6 +1,6 @@
 # 第 66 篇：编辑器扩展模板
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
 > **前置知识**: 第 65 章 编辑器自动化  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
@@ -1230,7 +1230,7 @@ func generate_template_report(template_name: String) -> Dictionary:
 
 ---
 
-**上一篇**: [第 65 篇：编辑器自动化](/articles/65-editor-automation.md)
+**上一篇**: [第 65 篇：编辑器自动化](/articles/65-editor-automation.md)  
 **下一篇**: [第 67 篇：编辑器扩展最佳实践](/articles/67-editor-extension-best-practices.md)
 
 ---

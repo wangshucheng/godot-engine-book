@@ -1228,7 +1228,7 @@ func _find_mesh_instance(node: Node) -> MeshInstance3D:
 
 ---
 
-**上一篇**: [第 31 篇：破坏系统](/articles/31-destruction-systems.md)
+**上一篇**: [第 31 篇：破坏系统](/articles/31-destruction-systems.md)  
 **下一篇**: [第 33 篇：2D 物理系统](/articles/33-2d-physics.md)
 
 ---

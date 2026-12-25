@@ -2,6 +2,7 @@
 
 > **本章导读**：Godot 的序列化建立在 **Variant** 这个动态类型系统上，理解 Variant 就理解了场景文件、`.tres`、`.res` 与网络字节流。
 > 本章讲清 Variant 的类型表与转换规则、属性系统与 `PropertyInfo`、场景与资源的两种存储格式的差别、如何用 `_get_property_list` / `_set` / `_get` 实现自定义序列化，以及自定义 `ResourceFormatLoader` / `ResourceFormatSaver` 的入口。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：第 7 篇《Godot 资源系统深度解析》
 > **难度**：进阶。
 
@@ -610,7 +611,7 @@ func validate() -> bool:
 
 ---
 
-**上一篇**: [第 8 篇：Godot 文件系统与跨平台架构](/articles/08-filesystem-platform.md)
+**上一篇**: [第 8 篇：Godot 文件系统与跨平台架构](/articles/08-filesystem-platform.md)  
 **下一篇**: [第 10 篇：Godot 跨平台架构详解](/articles/10-cross-platform-architecture.md)
 
 ---

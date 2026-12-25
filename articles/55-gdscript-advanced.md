@@ -1097,7 +1097,7 @@ func has_save() -> bool:
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 
-**上一篇**: [第 54 篇：脚本系统](/articles/54-script-system.md)
+**上一篇**: [第 54 篇：脚本系统](/articles/54-script-system.md)  
 **下一篇**: [第 56 篇：资源加载与缓存实战](/articles/56-resource-system.md)
 ---
 

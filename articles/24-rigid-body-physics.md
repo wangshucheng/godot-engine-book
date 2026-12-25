@@ -1030,7 +1030,7 @@ _integrate_forces 性能提示:
 
 ---
 
-**上一篇**: [第 23 篇：Godot 物理架构概述](/articles/23-godot-physics-architecture.md)
+**上一篇**: [第 23 篇：Godot 物理架构概述](/articles/23-godot-physics-architecture.md)  
 **下一篇**: [第 25 篇：碰撞检测](/articles/25-collision-detection.md)
 
 ---

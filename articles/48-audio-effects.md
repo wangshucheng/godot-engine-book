@@ -1557,7 +1557,7 @@ func print_stats():
 
 ---
 
-**上一篇**: [第 47 篇：音频混合器](/articles/47-audio-mixer.md)
+**上一篇**: [第 47 篇：音频混合器](/articles/47-audio-mixer.md)  
 **下一篇**: [第 59 篇：3D 音频和动态音频系统](/articles/59-3d-audio-and-dynamic-audio.md)
 
 ---

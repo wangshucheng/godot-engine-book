@@ -1174,7 +1174,7 @@ multiplayer.multiplayer_peer = peer
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 
-**上一篇**: [第 51 篇：网络同步](/articles/51-network-synchronization.md)
+**上一篇**: [第 51 篇：网络同步](/articles/51-network-synchronization.md)  
 **下一篇**: [第 54 篇：脚本系统](/articles/54-script-system.md)
 ---
 

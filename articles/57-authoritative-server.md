@@ -816,7 +816,7 @@ func _flag_player(player_id: String, cheat_type: String):
 - 插件的分发与版本管理
 
 
-**上一篇**: [第 50 篇：网络通信协议](/articles/50-network-protocols.md)
+**上一篇**: [第 50 篇：网络通信协议](/articles/50-network-protocols.md)  
 **下一篇**: [第 51 篇：网络同步](/articles/51-network-synchronization.md)
 ---
 

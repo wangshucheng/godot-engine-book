@@ -1,6 +1,6 @@
 # 第 65 篇：编辑器自动化
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
 > **前置知识**: 第 64 章 编辑器性能调优  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
@@ -1106,7 +1106,7 @@ godot --headless --path . --script res://addons/my_plugin/tests/test_rules.gd
 
 ---
 
-**上一篇**: [第 64 篇：编辑器性能调优](/articles/64-editor-performance-tuning.md)
+**上一篇**: [第 64 篇：编辑器性能调优](/articles/64-editor-performance-tuning.md)  
 **下一篇**: [第 66 篇：编辑器扩展模板](/articles/66-editor-extension-templates.md)
 
 ---

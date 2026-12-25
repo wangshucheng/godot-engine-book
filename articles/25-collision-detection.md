@@ -1167,7 +1167,7 @@ func _setup_low_precision_collision():
 
 ---
 
-**上一篇**: [第 24 篇：刚体物理](/articles/24-rigid-body-physics.md)
+**上一篇**: [第 24 篇：刚体物理](/articles/24-rigid-body-physics.md)  
 **下一篇**: [第 26 篇：物理材质](/articles/26-physics-material.md)
 
 ---

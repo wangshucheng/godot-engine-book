@@ -1604,7 +1604,7 @@ func _get_slope_angle() -> float:
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 39 篇：动画混合](/articles/39-animation-blending.md)
+**上一篇**: [第 39 篇：动画混合](/articles/39-animation-blending.md)  
 **下一篇**: [第 41 篇：动画曲线](/articles/41-animation-curves.md)
 
 ---

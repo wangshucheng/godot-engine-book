@@ -995,8 +995,8 @@ func _process(delta):
 
 ---
 
-**上一篇**: [第 18 篇：2D 渲染](/articles/18-2d-rendering.md)
-**下一篇**: [第 20 篇：粒子渲染](/articles/20-particle-rendering.md)
+**上一篇**: [第 18 篇：2D 渲染](/articles/18-2d-rendering.md)  
+**下一篇**: [第 20 篇：粒子系统](/articles/20-particle-rendering.md)
 
 ---
 

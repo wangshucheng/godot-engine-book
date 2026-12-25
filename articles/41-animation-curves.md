@@ -941,7 +941,7 @@ func stop_preview():
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 40 篇：角色动画](/articles/40-character-animation.md)
+**上一篇**: [第 40 篇：角色动画](/articles/40-character-animation.md)  
 **下一篇**: [第 43 篇：动画状态机](/articles/43-animation-state-machine.md)
 
 ---

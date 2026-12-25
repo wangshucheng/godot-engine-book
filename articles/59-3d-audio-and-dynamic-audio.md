@@ -707,7 +707,7 @@ func apply_audio_lod(player: AudioStreamPlayer3D, lod: LODLevel):
 
 ---
 
-**上一篇**: [第 48 篇：音频效果器](/articles/48-audio-effects.md)
+**上一篇**: [第 48 篇：音频效果器](/articles/48-audio-effects.md)  
 **下一篇**: [第 62 篇：音频分析和语音系统](/articles/62-audio-analysis-and-voice.md)
 
 ---

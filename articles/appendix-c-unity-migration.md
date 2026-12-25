@@ -192,5 +192,5 @@
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
-**上一篇**: [附录 B：GDScript 快速参考](/articles/appendix-b-gdscript-reference.md)
+**上一篇**: [附录 B：GDScript 快速参考](/articles/appendix-b-gdscript-reference.md)  
 **下一篇**: [附录 D：性能优化清单](/articles/appendix-d-performance-checklist.md)

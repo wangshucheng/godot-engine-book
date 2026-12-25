@@ -1642,7 +1642,7 @@ func _show_hit_effect(hit: Dictionary):
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 
-**上一篇**: [第 57 篇：权威服务器架构](/articles/57-authoritative-server.md)
+**上一篇**: [第 57 篇：权威服务器架构](/articles/57-authoritative-server.md)  
 **下一篇**: [第 52 篇：网络优化](/articles/52-network-optimization.md)
 ---
 

@@ -6,6 +6,7 @@
 > 最关键的一节在第七章：**Godot 4 没有 2D 合批器**——这不是"性能不够好"，而是 Godot 3 的 batcher 已经被移除，源码里连 "batch" 这个词都没有。
 > 读完你应该能自己判断"我这个 2D 场景到底慢在哪一环"，而不是盲目套用 3.x 时代的经验。
 
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 17 篇《GDShader 语言》
 > **难度**：进阶
 
@@ -928,7 +929,7 @@ func _report_2d() -> void:
 
 ---
 
-**上一篇**: [第 17 篇：GDShader 语言](/articles/17-gdshader-language.md)
+**上一篇**: [第 17 篇：GDShader 语言](/articles/17-gdshader-language.md)  
 **下一篇**: [第 19 篇：后处理效果](/articles/19-post-processing-effects.md)
 
 ---

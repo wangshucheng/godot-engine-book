@@ -1423,7 +1423,7 @@ PhysicsServer3D.joint_set_solver_priority(j_rid, 10)
 
 ---
 
-**上一篇**: [第 27 篇：关节和约束](/articles/27-joints-and-constraints.md)
+**上一篇**: [第 27 篇：关节和约束](/articles/27-joints-and-constraints.md)  
 **下一篇**: [第 29 篇：流体模拟](/articles/29-fluid-simulation.md)
 
 ---

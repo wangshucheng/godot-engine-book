@@ -1,6 +1,6 @@
 # 第 69 篇：GDExtension 架构与入门
 
-> **本卷定位**: 引擎扩展开发卷  
+> **本卷定位**: 第九卷 引擎扩展开发（4 篇）  
 > **前置知识**: 第五篇 对象系统、第六篇 信号系统、C++ 基础语法  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
@@ -1004,7 +1004,7 @@ motion_sprite.position_changed.connect(_on_motion_sprite_position_changed)
 
 ---
 
-**上一篇**: [第 68 篇：项目总结](/articles/68-project-summary.md)
+**上一篇**: [第 67 篇：编辑器扩展最佳实践](/articles/67-editor-extension-best-practices.md)  
 **下一篇**: [第 70 篇：GDExtension 进阶开发](/articles/70-gdextension-advanced.md)
 
 ---

@@ -1,6 +1,6 @@
 # 第 61 篇：高级编辑器扩展
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
 > **前置知识**: 第 58 章 插件开发  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
@@ -977,7 +977,7 @@ func get_dock_icon() -> Texture2D:
 
 ---
 
-**上一篇**: [第 58 篇：插件开发](/articles/58-plugin-development.md)
+**上一篇**: [第 58 篇：插件开发](/articles/58-plugin-development.md)  
 **下一篇**: [第 63 篇：编辑器高级功能](/articles/63-editor-advanced-features.md)
 
 ---

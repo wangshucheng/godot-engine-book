@@ -602,7 +602,7 @@ PhysicsServer3D.joint_set_solver_priority(j_rid, 10)
 
 ---
 
-**上一篇**: [第 25 篇：碰撞检测](/articles/25-collision-detection.md)
+**上一篇**: [第 25 篇：碰撞检测](/articles/25-collision-detection.md)  
 **下一篇**: [第 27 篇：关节和约束](/articles/27-joints-and-constraints.md)
 
 ---

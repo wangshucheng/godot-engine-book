@@ -2,6 +2,7 @@
 
 > **本章导读**：本章把"场景渲染流程"从概念图换成源码级事实。
 > 读完后你能：（1）在编辑器 Visual Profiler 里对号入座每一个时间条；（2）说清深度预通道、阴影、GI、SDFGI、体积雾、透明各自落在哪个 pass；（3）遇到排序 / 深度 / 覆盖类问题时，知道该翻源码的哪个函数；（4）分清 Godot 4 有与没有的能力边界。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 11 篇《Godot 渲染架构总览》第 8 章「渲染线程模型与帧管线」。
 > **难度**：进阶。
 
@@ -956,7 +957,7 @@ enum CompositorEffectCallbackType {   // servers/rendering/rendering_server.h:10
 
 ---
 
-**上一篇**: [第 13 篇：Godot vs Unity 渲染对比](/articles/13-godot-vs-unity-rendering.md)
+**上一篇**: [第 13 篇：Godot vs Unity 渲染对比](/articles/13-godot-vs-unity-rendering.md)  
 **下一篇**: [第 15 篇：光照系统](/articles/15-lighting-system.md)
 
 ---

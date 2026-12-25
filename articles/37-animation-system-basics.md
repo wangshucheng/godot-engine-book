@@ -787,7 +787,7 @@ func update_sprite():
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 36 篇：物理调试与问题排查](/articles/36-physics-debugging.md)
+**上一篇**: [第 36 篇：物理调试与问题排查](/articles/36-physics-debugging.md)  
 **下一篇**: [第 38 篇：动画控制器](/articles/38-animation-controller.md)
 
 ---

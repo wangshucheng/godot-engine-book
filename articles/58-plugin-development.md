@@ -1,6 +1,6 @@
 # 第 58 篇：插件开发
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
 > **前置知识**: 无（建议先读第一卷引擎基础）  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
@@ -1051,7 +1051,7 @@ func _add_repository_to_manager(repo: Dictionary):
 
 ---
 
-**上一篇**: [第 60 篇：C# 集成和脚本性能优化](/articles/60-csharp-and-script-optimization.md)
+**上一篇**: [第 60 篇：C# 集成和脚本性能优化](/articles/60-csharp-and-script-optimization.md)  
 **下一篇**: [第 61 篇：高级编辑器扩展](/articles/61-advanced-editor-extensions.md)
 
 ---

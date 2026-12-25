@@ -1026,7 +1026,7 @@ func print_stats():
 
 ---
 
-**上一篇**: [第 46 篇：音频播放器](/articles/46-audio-player.md)
+**上一篇**: [第 46 篇：音频播放器](/articles/46-audio-player.md)  
 **下一篇**: [第 48 篇：音频效果器](/articles/48-audio-effects.md)
 
 ---

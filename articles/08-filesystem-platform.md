@@ -2,6 +2,7 @@
 
 > **本章导读**：文件读写在引擎里不是 `open()`/`read()` 那么简单：路径有三种空间、错误处理有一套约定、导出后还要从 PCK 里读。
 > 本章基于 `core/io/file_access.cpp` 与 `dir_access.cpp` 的真实实现，梳理 `res://` / `user://` / 绝对路径三种路径空间的适用边界，`FileAccess` 与 `DirAccess` 的完整 API、`FileAccess.ModeFlags` 与压缩加密、以及导出时的 PCK 打包如何影响你的文件访问。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：无（本章偏 API 参考，可独立阅读）
 > **难度**：入门。
 
@@ -298,7 +299,7 @@ PCK       ：导出打包 + load_resource_pack 运行时追加
 
 ---
 
-**上一篇**: [第 7 篇：Godot 资源系统深度解析](/articles/07-resource-system.md)
+**上一篇**: [第 7 篇：Godot 资源系统深度解析](/articles/07-resource-system.md)  
 **下一篇**: [第 9 篇：Godot 序列化系统深度解析](/articles/09-serialization-system.md)
 
 ---

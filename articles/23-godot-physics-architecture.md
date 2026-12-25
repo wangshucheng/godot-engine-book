@@ -834,7 +834,7 @@ func adjust_physics_quality(elapsed_ms: float) -> void:
 
 ---
 
-**上一篇**: [第 22 篇：渲染调试工具](/articles/22-rendering-debug-tools.md)
+**上一篇**: [第 22 篇：渲染调试工具](/articles/22-rendering-debug-tools.md)  
 **下一篇**: [第 24 篇：刚体物理](/articles/24-rigid-body-physics.md)
 
 ---

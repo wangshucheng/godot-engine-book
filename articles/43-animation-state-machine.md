@@ -653,7 +653,7 @@ func _process(_delta):
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 41 篇：动画曲线](/articles/41-animation-curves.md)
+**上一篇**: [第 41 篇：动画曲线](/articles/41-animation-curves.md)  
 **下一篇**: [第 44 篇：骨骼动画](/articles/44-skeletal-animation.md)
 
 ---

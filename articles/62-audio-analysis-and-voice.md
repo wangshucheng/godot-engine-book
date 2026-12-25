@@ -637,7 +637,7 @@ func stop_and_save(path: String = "user://recording.wav") -> String:
 
 ---
 
-**上一篇**: [第 59 篇：3D 音频和动态音频系统](/articles/59-3d-audio-and-dynamic-audio.md)
+**上一篇**: [第 59 篇：3D 音频和动态音频系统](/articles/59-3d-audio-and-dynamic-audio.md)  
 **下一篇**: [第 49 篇：网络系统](/articles/49-network-system.md)
 
 ---

@@ -1,6 +1,6 @@
 # 第 63 篇：编辑器高级功能
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
 > **前置知识**: 第 61 章 高级编辑器扩展  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
@@ -438,7 +438,7 @@ func get_plugin_version(plugin_dir_name: String) -> String:
 
 ---
 
-**上一篇**: [第 61 篇：高级编辑器扩展](/articles/61-advanced-editor-extensions.md)
+**上一篇**: [第 61 篇：高级编辑器扩展](/articles/61-advanced-editor-extensions.md)  
 **下一篇**: [第 64 篇：编辑器性能调优](/articles/64-editor-performance-tuning.md)
 
 ---

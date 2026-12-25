@@ -2,6 +2,7 @@
 
 > **本章导读**：信号是 Godot 里唯一「不依赖类型层级」的通信方式，也是与 Unity 事件模型差别最大的地方。
 > 本章基于 `core/object/object.cpp` 的真实实现，讲透 `connect()` 的三段校验、`emit_signalp()` 的六步执行管线、`CONNECT_DEFERRED` 背后到底 deferred 了什么，以及 `Signal` 与 `Callable` 这两个一等公民类型各自的定位。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：第 5 篇《Godot 对象系统深度解析》
 > **难度**：进阶。
 
@@ -435,7 +436,7 @@ disconnect → 计数递减 → 摘除双向记录 → 空表清理（内置信�
 
 ---
 
-**上一篇**: [第 5 篇：Godot 对象系统深度解析](/articles/05-object-system.md)
+**上一篇**: [第 5 篇：Godot 对象系统深度解析](/articles/05-object-system.md)  
 **下一篇**: [第 7 篇：Godot 资源系统深度解析](/articles/07-resource-system.md)
 
 ---

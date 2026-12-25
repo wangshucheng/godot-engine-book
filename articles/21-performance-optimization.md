@@ -7,6 +7,7 @@
 > **可见性剔除与距离 LOD**（`visibility_range_*` / `lod_bias` / 基于 **Embree** 的遮挡剔除）、
 > **统一性能数字口径与测试条件模板**（引擎版本 / GPU / 分辨率 / 场景规模 / 采样方式）。
 > 读完你应该能自己产出一份「可复现」的性能报告，而不是一句「好像变快了」。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 11 篇《Godot 渲染架构概述》、第 14 篇《场景渲染流程》。
 > **难度**：进阶。
 
@@ -957,7 +958,7 @@ func _write_report() -> void:
 
 ---
 
-**上一篇**: [第 20 篇：粒子渲染](/articles/20-particle-rendering.md)
+**上一篇**: [第 20 篇：粒子系统](/articles/20-particle-rendering.md)  
 **下一篇**: [第 22 篇：渲染调试工具](/articles/22-rendering-debug-tools.md)
 
 ---

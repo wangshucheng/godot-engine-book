@@ -1,6 +1,6 @@
 # 第 72 篇：自定义模块 vs GDExtension 选型与实战
 
-> **本卷定位**: 引擎扩展开发卷  
+> **本卷定位**: 第九卷 引擎扩展开发（4 篇）  
 > **前置知识**: C++ 基础、SCons 构建（建议先读本卷前几篇）  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家
 
@@ -1115,11 +1115,11 @@ ABI 兼容三定律:
 
 ## 📋 下一章预告
 
-**附录 A：术语表**
+**第 68 篇：项目总结**
 
-- 全书核心术语的统一定义与索引（`ClassDB` / `ModuleInitializationLevel` / `GDExtension` / `Ref<T>` 等）
-- 查阅本卷出现的关键 API 与概念
-- 后续附录：B：GDScript 快速参考 · C：Godot 与 Unity 对照表 · D：性能优化清单
+- 全书各卷核心结论与分卷篇目索引
+- 学习路径建议与后续进阶方向
+- 核心概念、最佳实践与常见问题速查（随后进入附录 A～D）
 
 ---
 
@@ -1127,8 +1127,8 @@ ABI 兼容三定律:
 
 ---
 
-**上一篇**: [第 71 篇：引擎 C++ 自定义模块开发](/articles/71-custom-modules-cpp.md)
-**下一篇**: [附录 A：术语表](/articles/appendix-a-glossary.md)
+**上一篇**: [第 71 篇：引擎 C++ 自定义模块开发](/articles/71-custom-modules-cpp.md)  
+**下一篇**: [第 68 篇：项目总结](/articles/68-project-summary.md)
 
 ---
 

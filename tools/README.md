@@ -5,7 +5,7 @@
 
 | 规则组 | 抓什么 | 对应报告条目 |
 |---|---|---|
-| `structure` | 代码围栏不闭合 / 表格列数不一致 / 内部链接断链（含 README、封面、首页）/ 裸 LF 行尾 / 篇末四件套缺失 | §6.3「链接与围栏检查」 |
+| `structure` | 代码围栏不闭合 / 表格列数不一致 / 内部链接断链（含 README、封面、首页）/ CR 行尾（非 LF） / 篇末四件套缺失 | §6.3「链接与围栏检查」 |
 | `syntax` | GDScript **解析期**错误：`extends` 位置与条数、重复 `func`、**成员遮蔽父类属性**、括号不配对、tab 与空格混用 | §6.3「GDScript 片段语法检查」 |
 | `api` | 代码块与正文里引用的 Godot 类 / 方法 / 属性 / 常量 / 枚举是否真实存在于基线版本的官方类参考 | §6.3「API 存在性检查」 |
 | `stats` | README 与封面的统计读数是否与书稿实测一致 | §6.3「统计读数校验」 |
@@ -48,15 +48,9 @@ GDScript **解析期**错误——脚本根本加载不了的那一类：
 > 作用域要分清：**类成员**遮蔽父类属性是错误；**函数内的局部变量**遮蔽成员只是
 > `shadowed_variable` 警告，不算错。规则按「作用域开启者」栈判定。
 
-### 行尾规则为什么分平台
+### 行尾规则（全平台统一 LF）
 
-仓库里存的是 **LF**（git 在 `core.autocrlf=true` 下入库时规范化），**Windows 检出时才是 CRLF**。
-所以 `structure` 规则这样分：
-
-- **任何平台都是错**：行尾**混用**（一部分 CRLF 一部分 LF）、单独的 CR；
-- **仅 Windows 本地查**：文件必须是 CRLF（工作区约定）。Linux CI 检出的是 LF，不该判错。
-
-用环境变量 `GODOT_BOOK_CRLF=on|off` 可显式覆盖（默认按平台自动判断）。
+仓库根目录已加入 `.gitattributes`（`* text=auto eol=lf`），Git 在仓库与所有平台工作区统一使用 LF。门禁对 `articles/*.md` 与根目录 Markdown/HTML 统一检查：任何 `CR`（包括 CRLF 或裸 CR）都判为 error。不要再手工按平台区分 CRLF/LF 规则。
 
 ## Godot 语法级检查（咨询性）
 
@@ -178,5 +172,4 @@ python tools/fetch_godot_api.py --index-only      # 只重建，不重下
 1. `--selftest`（判据自检）
 2. 全量门禁，并上传报告工件
 
-> 仓库 `core.autocrlf=true` 且没有 `.gitattributes`，工作区约定 **CRLF**。
-> 改稿后请确认行尾没被写成 LF（`structure` 规则会判红）。
+> 仓库已配置 `.gitattributes`（`* text=auto eol=lf`），所有平台行尾统一为 LF，`structure` 规则跨平台一致检查。

@@ -1,6 +1,6 @@
 # 第 33 篇：2D 物理系统
 
-> **本卷定位**: 第三卷 物理系统（续篇）
+> **本卷定位**: 第三卷 物理系统（14 篇）  
 > **前置知识**: 第 23 篇 物理架构、第 24 篇 刚体物理
 > **难度等级**: ⭐⭐ 中级
 > **本章导读**：2D 物理**不是** 3D 物理的简化版，而是 `PhysicsServer2D` 一套独立实现，类型与接口都不与 3D 互通。
@@ -794,7 +794,7 @@ func _physics_process(delta: float) -> void:
 
 ---
 
-**上一篇**: [第 32 篇：物理性能优化](/articles/32-physics-performance-optimization.md)
+**上一篇**: [第 32 篇：物理性能优化](/articles/32-physics-performance-optimization.md)  
 **下一篇**: [第 34 篇：Jolt Physics](/articles/34-jolt-physics.md)
 
 ---

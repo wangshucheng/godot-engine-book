@@ -8,6 +8,7 @@
 > 第四章再补上 GPU 帧分析工具链：C++ 层的 `RenderingServer::get_frame_profile()` 与 `FrameProfileArea`、
 > 编辑器 Visual Profiler、以及 **RenderDoc** / apitrace / Nsight 三类第三方工具的定位与取舍。
 > 读完你应该能对着「帧率掉了」这个现象，走完一条从「看数据 → 定位 pass → 抓帧 → 改代码」的完整排查路径。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 11 篇《Godot 渲染架构概述》、第 21 篇《渲染性能优化》。
 > **难度**：进阶。
 
@@ -943,7 +944,7 @@ Vulkan Validation Layer:
 
 ---
 
-**上一篇**: [第 21 篇：渲染性能优化](/articles/21-performance-optimization.md)
+**上一篇**: [第 21 篇：渲染性能优化](/articles/21-performance-optimization.md)  
 **下一篇**: [第 23 篇：Godot 物理架构概述](/articles/23-godot-physics-architecture.md)
 
 ---

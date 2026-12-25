@@ -1070,7 +1070,7 @@ func _ready() -> void:
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 38 篇：动画控制器](/articles/38-animation-controller.md)
+**上一篇**: [第 38 篇：动画控制器](/articles/38-animation-controller.md)  
 **下一篇**: [第 40 篇：角色动画](/articles/40-character-animation.md)
 
 ---

@@ -1,6 +1,6 @@
 # 第 64 篇：编辑器性能调优
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
 > **前置知识**: 第 63 章 编辑器高级功能  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
@@ -893,7 +893,7 @@ func _count_nodes(node: Node) -> int:
 
 ---
 
-**上一篇**: [第 63 篇：编辑器高级功能](/articles/63-editor-advanced-features.md)
+**上一篇**: [第 63 篇：编辑器高级功能](/articles/63-editor-advanced-features.md)  
 **下一篇**: [第 65 篇：编辑器自动化](/articles/65-editor-automation.md)
 
 ---
