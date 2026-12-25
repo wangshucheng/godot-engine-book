@@ -702,6 +702,7 @@ func clear_cache():
 ```gdscript
 # 音频混合器LOD
 class_name AudioMixerLOD
+extends Node
 
 @export var lod_distances: Array = [10, 30, 50]
 @export var lod_effects: Array = ["simple", "medium", "complex"]

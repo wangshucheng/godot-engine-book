@@ -384,11 +384,14 @@ func _update(data: Variant) -> void:
 
 ### 3.2 事件系统
 
+事件定义与事件处理器分别保存为两个独立的工具脚本：
+
 ```gdscript
 # 事件系统
 # ⚠️ 面向编辑器的脚本必须加 @tool
 @tool
 class_name PluginEvents
+extends RefCounted
 
 signal plugin_event(event_type: String, data: Variant)
 
@@ -404,10 +407,15 @@ func remove_event_listener(callback: Callable):
     # 移除事件监听器
     if is_connected("plugin_event", callback):
         disconnect("plugin_event", callback)
+```
 
+保存为 `plugin_event_processor.gd`：
+
+```gdscript
 # 事件处理器
 @tool
 class_name PluginEventProcessor
+extends RefCounted
 
 func process_event(event_type: String, data: Variant):
     # 处理事件
@@ -433,15 +441,18 @@ func _handle_settings_change(data: Variant):
 
 ### 3.3 信号系统
 
+信号定义脚本保存为 `plugin_signals.gd`：
+
 ```gdscript
 # 信号系统
 # ⚠️ 面向编辑器的脚本必须加 @tool
 @tool
 class_name PluginSignals
+extends RefCounted
 
 signal button_pressed
-signal menu_item_selected
-signal property_changed
+signal menu_item_selected(item: String)
+signal property_changed(property: String, value: Variant)
 
 func connect_button_pressed(callback: Callable):
     # 4.x 推荐用 Signal.connect()（button_pressed.connect(callback)），
@@ -462,10 +473,15 @@ func emit_menu_item_selected(item: String):
 
 func emit_property_changed(property: String, value: Variant):
     property_changed.emit(property, value)
+```
 
+下面的处理器继承 `PluginSignals`，因此可以直接调用基类的 `emit_*` 方法（保存为 `plugin_signal_processor.gd`）：
+
+```gdscript
 # 信号处理器
 @tool
 class_name PluginSignalProcessor
+extends PluginSignals
 
 func handle_button_press():
     # 处理按钮按下

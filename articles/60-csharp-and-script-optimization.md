@@ -512,130 +512,159 @@ func update_game_logic():
 ```
 
 ```gdscript
-# ❌ 错误示例：每帧创建对象
-func _process(delta):
-    var temp_array = []  # 每帧创建
+extends Node
+
+# 1. 对象创建与字符串拼接对比
+# ❌ 不推荐：每次调用都创建临时数组
+func process_allocating_each_frame() -> void:
+    var temp_array: Array = []
     for i in range(100):
         temp_array.append(i)
-    
-    var temp_string = "Result: " + str(temp_array.size())  # 字符串拼接
+    var temp_string: String = "Result: " + str(temp_array.size())
 
-# ✅ 正确示例：复用对象
+# ✅ 推荐：复用成员数组并用格式化减少拼接
 var cached_array: Array = []
 var cached_string: String = ""
 
-func _process(delta):
-    cached_array.clear()  # 复用数组
+func process_reusing_cached_array() -> void:
+    cached_array.clear()
     for i in range(100):
         cached_array.append(i)
-    
-    cached_string = "Result: %d" % cached_array.size()  # 格式化字符串
+    cached_string = "Result: %d" % cached_array.size()
 
-# ❌ 错误示例：每帧 get_node
-func _process(delta):
-    var player = get_node("Player")
-    player.position += Vector2.RIGHT
+# 2. 节点查找缓存对比
+# ❌ 不推荐：每次移动都 get_node 查找（且 get_node 返回 Node，需转成 Node2D 才有 position）
+func move_player_uncached() -> void:
+    var p := get_node("Player") as Node2D
+    if p:
+        p.position += Vector2.RIGHT
 
-# ✅ 正确示例：缓存节点引用
+# ✅ 推荐：缓存 Node2D 引用后直接复用
 var player: Node2D
 
-func _ready():
-    player = $Player  # 缓存引用
+func _ready() -> void:
+    player = $Player as Node2D
 
-func _process(delta):
-    player.position += Vector2.RIGHT  # 直接使用
+func move_player_cached() -> void:
+    if player:
+        player.position += Vector2.RIGHT
 
-# ❌ 错误示例：信号泄漏
-func _ready():
-    some_node.connect("signal", _on_signal)  # 未断开
+# 3. 信号连接生命周期对比（以 Button.pressed 为例）
+@onready var button: Button = $Button
 
-# ✅ 正确示例：管理信号生命周期
-func _ready():
-    some_node.connect("signal", _on_signal)
+# ❌ 不推荐：不检查是否已连接就重复 connect，再次执行会报重复连接错误
+func connect_button_bad() -> void:
+    button.pressed.connect(_on_button_pressed)
 
-func _exit_tree():
-    some_node.signal_name.disconnect(_on_signal)  # 断开连接
+# ✅ 推荐：先检查 is_connected，离开时对称断开
+func connect_button_good() -> void:
+    if not button.pressed.is_connected(_on_button_pressed):
+        button.pressed.connect(_on_button_pressed)
+
+func _exit_tree() -> void:
+    if is_instance_valid(button) and button.pressed.is_connected(_on_button_pressed):
+        button.pressed.disconnect(_on_button_pressed)
+
+func _on_button_pressed() -> void:
+    pass
 ```
 
 ### 3.3 优化技巧
 
+下面 5 段技巧各自独立，复制时按需放进对应脚本（不要合进同一个 `.gd` 文件里）：
+
 ```gdscript
-# 1. 使用 StringName 代替 String
-var action_name = StringName("ui_accept")  # 只创建一次
+# 使用 StringName 作为动作名并只创建一次
+extends Node
 
-func _process(delta):
-    if Input.is_action_pressed(action_name):  # 快速比较
+var action_name: StringName = &"ui_accept"
+
+func _process(_delta: float) -> void:
+    if Input.is_action_pressed(action_name):
         pass
+```
 
-# 2. 对象池
+**2. 对象池**（注意 `return` 是关键字，不能用作函数名）：
+
+```gdscript
+# 通用对象池：纯数据管理用 RefCounted 即可
 class_name ObjectPool
+extends RefCounted
 
 var pool: Array = []
 var scene: PackedScene
 
-func _init(scene: PackedScene, size: int):
-    self.scene = scene
+func _init(p_scene: PackedScene, size: int) -> void:
+    scene = p_scene
     for i in range(size):
-        var obj = scene.instantiate()
+        var obj := scene.instantiate()
         obj.set_process(false)
         pool.append(obj)
 
-func get() -> Node:
-    if pool.size() > 0:
-        var obj = pool.pop_back()
+func acquire() -> Node:
+    if not pool.is_empty():
+        var obj: Node = pool.pop_back()
         obj.set_process(true)
         return obj
     return scene.instantiate()
 
-func return(obj: Node):
+func release(obj: Node) -> void:
     obj.set_process(false)
     pool.append(obj)
+```
 
-# 3. 批量处理
-func update_all_enemies(delta):
-    var enemies = get_tree().get_nodes_in_group("enemies")
-    
-    # ❌ 错误：逐个处理
-    for enemy in enemies:
-        enemy.update(delta)
-    
-    # ✅ 正确：批量处理
+**3. 批量处理**（用统一批处理函数代替每个敌人各跑一遍）：
+
+```gdscript
+extends Node
+
+func update_all_enemies(delta: float) -> void:
+    var enemies: Array[Node] = get_tree().get_nodes_in_group("enemies")
     _batch_update_enemies(enemies, delta)
 
-# 4. 避免不必要的信号
-# ❌ 错误：每帧发射信号
-func _process(delta):
-    emit_signal("health_changed", health)
+func _batch_update_enemies(enemies: Array[Node], delta: float) -> void:
+    # 统一在一个循环里批量更新，替代分散在各节点里的重复逻辑
+    for enemy in enemies:
+        if enemy.has_method("update"):
+            enemy.call("update", delta)
+```
 
-# ✅ 正确：只在变化时发射
-var last_health: float = -1
+**4. 避免不必要的信号**（只在数值变化时发射）：
 
-func take_damage(amount: float):
+```gdscript
+extends Node
+
+signal health_changed(new_health: float)
+
+var health: float = 100.0
+var last_health: float = -1.0
+
+func take_damage(amount: float) -> void:
     health -= amount
+    # 只在数值变化时发射信号，避免每帧无意义地广播
     if health != last_health:
-        emit_signal("health_changed", health)
+        health_changed.emit(health)
         last_health = health
+```
 
-# 5. 预分配 + 一次遍历
-# ⚠️ GDScript 4 **没有** Python 式的数组推导式（list comprehension）。
-# 写成 `var result = [i * 2 for i in range(100) if i % 2 == 0]`
-# 是**语法错误**（GDScript 解析器里根本没有产生这种表达式的节点），
-# 照抄会直接报 Parse Error。
-# ❌ 错误：动态增长 + 反复扩容
-var result = []
-for i in range(100):
-    if i % 2 == 0:
-        result.append(i * 2)
+**5. 预分配数组 + 一次遍历**
 
-# ✅ 正确：预分配上界 + 按下标写入 + 最后裁剪
-var result: Array[int] = []
-result.resize(50)  # 预分配，避免 Array 在扩容时反复拷贝
-var n := 0
-for i in range(100):
-    if i % 2 == 0:
-        result[n] = i * 2
-        n += 1
-result.resize(n)   # 裁掉未使用的空位
+> ⚠️ GDScript 4 **没有** Python 式的列表推导式（`[x * 2 for x in ...]` 是语法错误）。下面用预分配上界 + 裁剪的写法：
+
+```gdscript
+extends RefCounted
+
+# 预分配上界 + 按下标写入 + 最后裁剪
+func build_even_results() -> Array[int]:
+    var result: Array[int] = []
+    result.resize(50)
+    var n := 0
+    for i in range(100):
+        if i % 2 == 0:
+            result[n] = i * 2
+            n += 1
+    result.resize(n)
+    return result
 ```
 
 ---

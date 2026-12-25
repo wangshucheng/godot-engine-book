@@ -329,7 +329,7 @@ func _process(delta):
         _on_health_changed(health)
 
 # ✅ 好：使用信号
-signal health_changed
+signal health_changed(new_health: int)
 func take_damage(amount):
     health -= amount
     health_changed.emit(health)

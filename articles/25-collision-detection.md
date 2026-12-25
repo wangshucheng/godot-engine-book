@@ -1062,37 +1062,48 @@ func setup_collision_layers():
 
 ### 9.2 射线投射优化
 
-```gdscript
-# 缓存射线投射结果
-class_name RaycastCache
+射线缓存类保存为 `raycast_cache.gd`（继承 `Node3D` 才能访问 `get_world_3d()` 与场景树）：
 
-var cache = {}
-var cache_lifetime = 0.1  # 秒
-var last_update = {}
+```gdscript
+# 缓存射线投射结果（保存为 raycast_cache.gd）
+class_name RaycastCache
+extends Node3D
+
+var cache: Dictionary = {}
+var last_update: Dictionary = {}
+var cache_lifetime: float = 0.1  # 秒
 
 func raycast_with_cache(from: Vector3, to: Vector3, key: String) -> Dictionary:
-    var current_time = Time.get_ticks_msec() / 1000.0
-    
-    # 检查缓存
+    var current_time := Time.get_ticks_msec() / 1000.0
     if cache.has(key) and (current_time - last_update[key]) < cache_lifetime:
         return cache[key]
-    
-    # 执行射线投射
-    var result = raycast(from, to)
-    
-    # 更新缓存
+
+    var query := PhysicsRayQueryParameters3D.create(from, to)
+    var result: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
     cache[key] = result
     last_update[key] = current_time
-    
     return result
+```
 
-# 使用示例
-func _process(delta):
-    var result = $RaycastCache.raycast_with_cache(
-        global_transform.origin,
-        global_transform.origin + -global_transform.basis.z * 100,
+在场景节点中使用它（Godot 4 没有全局 `raycast()` 函数，射线检测走 `intersect_ray`）：
+
+```gdscript
+extends Node3D
+
+var raycast_cache: RaycastCache
+
+func _ready() -> void:
+    raycast_cache = RaycastCache.new()
+    add_child(raycast_cache)
+
+func _physics_process(_delta: float) -> void:
+    var result := raycast_cache.raycast_with_cache(
+        global_position,
+        global_position - global_transform.basis.z * 100.0,
         "forward_ray"
     )
+    if not result.is_empty():
+        pass  # result 是命中字典（含 position、collider 等键）
 ```
 
 ### 9.3 碰撞形状 LOD

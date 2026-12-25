@@ -1255,6 +1255,7 @@ static func get_compression_ratio(original: PackedByteArray, compressed: PackedB
 ```gdscript
 # 网络带宽优化
 class_name NetworkBandwidthOptimizer
+extends Node
 
 @export var max_bandwidth_kbps: int = 100
 var current_bandwidth: float = 0.0

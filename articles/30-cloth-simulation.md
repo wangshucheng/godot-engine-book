@@ -811,7 +811,7 @@ var torn_springs: Array = []
 var is_torn: bool = false
 
 signal cloth_torn
-signal spring_broken
+signal spring_broken(spring_index: int)
 
 func _ready():
     _initialize_cloth()
@@ -889,6 +889,8 @@ func _play_tear_effect(spring):
 
 ### 8.2 撕裂效果可视化
 
+两个类分别保存为 `tear_visual_effects.gd` 与 `tear_edge_highlight.gd`：
+
 ```gdscript
 # 撕裂视觉效果
 class_name TearVisualEffects
@@ -904,7 +906,10 @@ var tear_edges: Array = []
 func play_tear_effect(position: Vector3, normal: Vector3):
     # 粒子效果
     if tear_particles:
-        var particles = tear_particles.instantiate()
+        # 约定 tear_particles 场景根节点为 GPUParticles3D
+        var particles := tear_particles.instantiate() as GPUParticles3D
+        if particles == null:
+            return
         particles.global_transform.origin = position
         particles.look_at(position + normal)
         get_parent().add_child(particles)
@@ -918,7 +923,11 @@ func play_tear_effect(position: Vector3, normal: Vector3):
         get_parent().add_child(player)
         player.play()
         player.finished.connect(func(): player.queue_free())
+```
 
+保存为 `tear_edge_highlight.gd`：
+
+```gdscript
 # 撕裂边缘高亮
 class_name TearEdgeHighlight
 

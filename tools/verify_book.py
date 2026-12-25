@@ -464,6 +464,7 @@ class Scope:
     enums: set = field(default_factory=set)
     enum_members: set = field(default_factory=set)
     funcs: set = field(default_factory=set)
+    signals: set = field(default_factory=set)
     declared: set = field(default_factory=set)
 
 
@@ -489,6 +490,8 @@ def build_scope(code_blocks) -> Scope:
                     sc.enum_members.add(member)
         for m in FUNC_RE.finditer(code):
             sc.funcs.add(m.group(1))
+        for m in re.finditer(r"^[ 	]*signal[ 	]+([A-Za-z_]\w*)", code, re.M):
+            sc.signals.add(m.group(1))
         for m in FUNC_FULL_RE.finditer(code):
             sc.funcs.add(m.group(1))
             for raw_param in m.group(2).split(","):
@@ -737,8 +740,10 @@ class ApiChecker:
                                 f"{cls}.{attr}")
             # 裸方法调用（self 方法）
             for m in re.finditer(r"(?<![.\w])([a-z_][a-z0-9_]*)\s*\(", line):
+                if line.lstrip().startswith("signal "):
+                    continue
                 fn = m.group(1)
-                if fn in local_funcs or fn in self.ix.builtins:
+                if fn in local_funcs or fn in scope.signals or fn in self.ix.builtins:
                     continue
                 if fn in GDSCRIPT_KEYWORDS or fn in declared:
                     continue
@@ -1295,6 +1300,8 @@ SELFTEST_CASES = [
      "light_color = Color(...) 合法（阳性对照，应通过）", False),
     ("unknown_member", "extends Node\nfunc _ready():\n\tvar v = Vector2.ZERO\n\tprint(v)\n",
      "块顶层 var + 内建常量合法（阳性对照，应通过）", False),
+    ("unknown_member", "extends Node\nsignal custom_tick(count: int)\n",
+     "带参数列表的信号声明不是方法调用（阳性对照，应通过）", False),
 ]
 
 

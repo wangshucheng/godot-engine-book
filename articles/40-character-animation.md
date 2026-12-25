@@ -279,7 +279,7 @@ extends Node3D
 @export var target_node: Node3D
 
 func _ready():
-    if skeleton and not bone_name.empty():
+    if skeleton and not bone_name.is_empty():
         # 连接更新信号
         skeleton.skeleton_updated.connect(_on_skeleton_updated)
 
@@ -318,7 +318,7 @@ extends Node3D
 @export var follow_amount: float = 1.0
 
 func _ready():
-    if skeleton and not bone_name.empty() and not target_bone.empty():
+    if skeleton and not bone_name.is_empty() and not target_bone.is_empty():
         skeleton.skeleton_updated.connect(_on_skeleton_updated)
 
 func _on_skeleton_updated():

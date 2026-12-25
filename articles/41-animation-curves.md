@@ -109,7 +109,7 @@ extends Node3D
 
 func _ready():
     # 设置动画
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         create_animation(animation_name)
 
 func create_animation(anim_name: String):
@@ -142,7 +142,7 @@ func create_animation(anim_name: String):
 
 func edit_keyframe(time: float, value: Array):
     # 编辑关键帧
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation:
             var track_idx = 0
@@ -150,7 +150,7 @@ func edit_keyframe(time: float, value: Array):
 
 func remove_keyframe(time: float):
     # 移除关键帧
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation:
             var track_idx = 0
@@ -160,7 +160,7 @@ func remove_keyframe(time: float):
 
 func get_keyframe(time: float) -> Variant:
     # 获取关键帧
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation:
             var track_idx = 0
@@ -185,7 +185,7 @@ extends Node3D
 
 func _ready():
     # 设置关键帧属性
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation and keyframe_index < animation.track_get_key_count(0):
             var keyframe = animation.track_get_key_value(0, keyframe_index)
@@ -193,7 +193,7 @@ func _ready():
 
 func _process(_delta):
     # 更新关键帧属性
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation:
             var keyframe = animation.track_get_key_value(0, keyframe_index)
@@ -201,14 +201,14 @@ func _process(_delta):
 
 func set_keyframe_time(time: float):
     # 设置关键帧时间
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation:
             animation.track_set_key_time(0, keyframe_index, time)
 
 func set_keyframe_value(value: Variant):
     # 设置关键帧值
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation:
             animation.track_set_key_value(0, keyframe_index, value)
@@ -217,14 +217,14 @@ func set_track_interpolation(mode: Animation.InterpolationType):
     # 设置整条轨道的插值类型
     # Godot 4.x 里没有 track_set_key_interp_mode()，
     # 插值类型是**轨道级**属性，用 track_set_interpolation_type()。
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation:
             animation.track_set_interpolation_type(0, mode)
 
 func set_keyframe_transition(transition: float):
     # 设置关键帧的过渡参数（用于 Cubic 插值的缓动强度）
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation:
             animation.track_set_key_transition(0, keyframe_index, transition)
@@ -306,7 +306,7 @@ extends Node3D
 
 func _ready():
     # 设置曲线
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         create_curve()
 
 func create_curve():
@@ -408,7 +408,7 @@ extends Node3D
 
 func _ready():
     # 设置曲线调整器
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation:
             # 创建曲线
@@ -431,7 +431,7 @@ func remove_curve(time: float):
     # 移除曲线点。Curve 没有 `remove_point_at_time()`，
     # 要按时间删除得先找到最接近的点的索引，再按索引删。
     if curve and curve.point_count > 0:
-        # 4.3 的 Curve 没有 get_closest_offset()/get_point_count()，
+        # 一维 Curve 没有 get_closest_offset()（那是 Curve2D/Curve3D 的按弧长查询接口），
         # 只能自己按 get_point_position(i) 找最接近 time 的那个点
         var best := 0
         var best_delta := INF
@@ -466,7 +466,7 @@ extends Node3D
 
 func _ready():
     # 设置动画预览
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         animation_player.play(animation_name)
 
 func _process(delta):
@@ -713,7 +713,7 @@ extends Node3D
 
 func _ready():
     # 设置基础动画曲线编辑器系统
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         create_animation(animation_name)
     
     if curve:
@@ -747,7 +747,7 @@ func create_animation(anim_name: String):
 
 func edit_animation(time: float, value: Array):
     # 编辑动画
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation:
             var track_idx = 0
@@ -776,7 +776,7 @@ extends Node3D
 
 func _ready():
     # 设置高级动画曲线编辑器系统
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         create_animation(animation_name)
     
     if curve:
@@ -821,7 +821,7 @@ func create_animation(anim_name: String):
 
 func edit_animation(time: float, value: Array):
     # 编辑动画
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         var animation = animation_player.get_animation(animation_name)
         if animation:
             var track_idx = 0

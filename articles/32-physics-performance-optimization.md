@@ -164,6 +164,7 @@ func save_report(text: String) -> void:
 ```gdscript
 # 碰撞层分析
 class_name CollisionLayerOptimizer
+extends Node
 
 # Godot 4 没有“全局碰撞层表”：层（layer）与掩码（mask）是每个碰撞体上的 32 位掩码。
 # 位所代表的含义在项目设置中命名：layer_names/3d_physics/layer_1 … layer_32
@@ -208,6 +209,7 @@ func prune_unused_layers() -> void:
 ```gdscript
 # 碰撞形状优化
 class_name CollisionShapeOptimizer
+extends Node
 
 @export var max_convex_points: int = 32
 
@@ -261,6 +263,7 @@ func audit_shapes() -> Array[String]:
 ```gdscript
 # 碰撞过滤收窄
 class_name CollisionFilterOptimizer
+extends Node
 
 # Godot 只提供 layer / mask 两个 32 位掩码，不存在独立的“碰撞组”概念。
 # 场景树里的 add_to_group() 只是逻辑分组，不参与物理过滤。
@@ -304,6 +307,7 @@ func _count_bits(value: int) -> int:
 ```gdscript
 # 刚体数量优化
 class_name RigidBodyOptimizer
+extends Node
 
 @export var max_active_bodies: int = 1000
 
@@ -374,6 +378,7 @@ func spawn_at(position: Vector3) -> RigidBody3D:
 ```gdscript
 # 关节数量优化
 class_name JointOptimizer
+extends Node
 
 @export var max_active_joints: int = 50
 
@@ -618,6 +623,7 @@ func cleanup() -> void:
 ```gdscript
 # 分层物理管理
 class_name PhysicsLayerManager
+extends Node
 
 @export var physics_layers: Array = [16, 32, 64, 128]  # 碰撞层
 
@@ -643,6 +649,7 @@ func check_layer_usage():
 ```gdscript
 # 性能测试框架
 class_name PerformanceTestFramework
+extends Node
 
 @export var test_scenes: Array = ["scene1.tscn", "scene2.tscn", "scene3.tscn"]
 @export var test_duration: float = 10.0

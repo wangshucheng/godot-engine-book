@@ -151,6 +151,8 @@ func apply_impulses(body: RigidBody3D):
 
 ### 2.4 实用力场
 
+以下两个类分别保存为 `gravity_field.gd` 与 `wind_zone.gd`（每个 `.gd` 文件只能有一个顶层 `class_name`）：
+
 ```gdscript
 # 重力场
 class_name GravityField
@@ -176,7 +178,11 @@ func _on_body_exited(body):
     if body is RigidBody3D:
         # 移除力（需要自己跟踪）
         pass
+```
 
+保存为 `wind_zone.gd`：
+
+```gdscript
 # 风力场
 class_name WindZone
 

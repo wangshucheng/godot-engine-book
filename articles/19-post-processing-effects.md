@@ -492,6 +492,8 @@ Godot 4.3 提供了**真正**的后处理扩展点：`Compositor` 资源 + `Comp
 | 相机 | `Camera3D.compositor` | 只影响这台相机渲染的视口 |
 | 世界环境 | `WorldEnvironment.compositor` | 影响所有没有单独指定 compositor 的相机 |
 
+`effects/my_effect.gd`（效果器脚本，`CompositorEffect` 继承 `Resource` 而非 `Node`）：
+
 ```gdscript
 # 1) 写一个继承 CompositorEffect 的脚本
 # res://effects/my_effect.gd
@@ -505,19 +507,24 @@ func _render_callback(effect_callback_type: int, render_data: RenderData) -> voi
         return
     # 在这里用 RenderingDevice 插入你自己的渲染 pass
     # ...
+```
 
-# 2) 在场景里挂上 Compositor
-var compositor := Compositor.new()
-var effect := preload("res://effects/my_effect.gd").new()
-effect.effect_callback_type = CompositorEffect.EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
-effect.needs_normal_roughness = true      # 需要法线/粗糙度缓冲
-effect.needs_motion_vectors = true        # 需要运动矢量缓冲
-compositor.compositor_effects = [effect]  # 4.3 只有这一个成员
+场景挂载代码放在节点脚本里执行（`$Camera3D` / `$WorldEnvironment` 是 `Node` 的路径语法，不能写在 `Resource` 脚本顶层）：
 
-# 3) 挂到相机或 WorldEnvironment 上
-$Camera3D.compositor = compositor
-# 或：
-$WorldEnvironment.compositor = compositor
+```gdscript
+extends Node
+
+func attach_compositor_to_scene() -> void:
+    # 2) 在场景里挂上 Compositor
+    var compositor := Compositor.new()
+    var effect := preload("res://effects/my_effect.gd").new()
+    effect.effect_callback_type = CompositorEffect.EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
+    effect.needs_normal_roughness = true      # 需要法线/粗糙度缓冲
+    effect.needs_motion_vectors = true        # 需要运动矢量缓冲
+    compositor.compositor_effects = [effect]  # 4.3 只有这一个成员
+    $Camera3D.compositor = compositor
+    # 或：
+    $WorldEnvironment.compositor = compositor
 ```
 
 底层对应的渲染服务器接口是 `RenderingServer.compositor_create()`、`RenderingServer.compositor_set_compositor_effects()`、`RenderingServer.compositor_effect_create()`、`RenderingServer.compositor_effect_set_callback()`、`RenderingServer.compositor_effect_set_enabled()`、`RenderingServer.compositor_effect_set_flag()`；相机侧的挂载是 `RenderingServer.camera_set_compositor()`，场景侧是 `RenderingServer.scenario_set_compositor()`。

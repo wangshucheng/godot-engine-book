@@ -1022,9 +1022,12 @@ func is_floating(object_density: float, fluid_density: float) -> bool:
 
 ### 8.5 温度影响的粘度变化
 
+粘度模型与温度场分别保存为独立脚本文件（`ThermalFluidField` 通过组合持有粘度模型）：
+
 ```gdscript
 # 温度 - 粘度关系
 class_name TemperatureViscosityModel
+extends RefCounted
 
 @export var reference_viscosity: float = 0.001  # 参考温度下的粘度
 @export var reference_temperature: float = 20.0  # 参考温度（°C）
@@ -1045,7 +1048,11 @@ func get_viscosity_arrhenius(temperature: float, activation_energy: float) -> fl
     var A = reference_viscosity
     
     return A * exp(activation_energy / (R * T))
+```
 
+保存为 `thermal_fluid_field.gd`：
+
+```gdscript
 # 温度场中的流体
 class_name ThermalFluidField
 
@@ -1056,8 +1063,10 @@ extends Node3D
 
 var temperature_grid: Array = []
 var viscosity_grid: Array = []
+var _viscosity_model: TemperatureViscosityModel
 
 func _ready():
+    _viscosity_model = TemperatureViscosityModel.new()
     _initialize_grids()
 
 func _initialize_grids():
@@ -1073,17 +1082,17 @@ func update_temperature(x: int, y: int, z: int, temp: float):
     temperature_grid[index] = temp
     
     # 更新粘度
-    viscosity_grid[index] = get_viscosity(temp)
+    viscosity_grid[index] = _viscosity_model.get_viscosity(temp)
 
-func get_local_viscosity(position: Vector3) -> float:
-    var grid_pos = (position / cell_size).floor()
+func get_local_viscosity(world_pos: Vector3) -> float:
+    var grid_pos := Vector3i((world_pos / cell_size).floor())
     
     if _is_in_bounds(grid_pos):
         var index = grid_pos.x * grid_size.y * grid_size.z + \
                     grid_pos.y * grid_size.z + grid_pos.z
         return viscosity_grid[index]
     
-    return reference_viscosity
+    return _viscosity_model.reference_viscosity
 
 func _is_in_bounds(pos: Vector3i) -> bool:
     return pos.x >= 0 and pos.x < grid_size.x and \
@@ -1092,6 +1101,8 @@ func _is_in_bounds(pos: Vector3i) -> bool:
 ```
 
 ### 8.6 非牛顿流体（可选扩展）
+
+三种流体各自继承 `Node`、独立成脚本文件（不要合在同一个 `.gd` 里）：
 
 ```gdscript
 # 剪切增稠流体（如玉米淀粉 + 水）
@@ -1106,7 +1117,11 @@ extends Node
 func get_viscosity(shear_rate: float) -> float:
     # μ = μ_0 * (1 + k * shear_rate)
     return base_viscosity * (1.0 + thickening_rate * shear_rate)
+```
 
+保存为 `shear_thinning_fluid.gd`：
+
+```gdscript
 # 剪切稀化流体（如油漆、血液）
 class_name ShearThinningFluid
 
@@ -1121,7 +1136,11 @@ func get_viscosity(shear_rate: float) -> float:
     if shear_rate < 0.001:
         return base_viscosity
     return base_viscosity * pow(shear_rate, thinning_power - 1.0)
+```
 
+保存为 `bingham_fluid.gd`：
+
+```gdscript
 # 宾汉流体（如牙膏，需要屈服应力才能流动）
 class_name BinghamFluid
 

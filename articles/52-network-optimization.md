@@ -1087,18 +1087,17 @@ peer.create_server(9999)
 # create_server() 之后、连接建立之前，用 host 设置 DTLS。
 # 注意：4.3 的 TLSOptions 只有 client() / client_unsafe() / server(key, certificate)，
 # 没有 server_unsafe()——服务端必须提供自己的私钥与证书链。
-var key := load("res://certs/server.key")          # CryptoKey
-var cert := load("res://certs/server.crt")         # X509Certificate
+var key := load("res://certs/server.key") as CryptoKey
+var cert := load("res://certs/server.crt") as X509Certificate
 var tls_options := TLSOptions.server(key, cert)
-# ENetMultiplayerPeer 上取底层连接用 get_peer()（返回 ENetConnection），
-# 没有 get_host() 方法。
-var err := peer.get_peer().dtls_server_setup(tls_options)
+# ENetMultiplayerPeer 的 get_host()（或 host 属性）返回底层 ENetConnection
+var err := peer.get_host().dtls_server_setup(tls_options)
 if err != OK:
     push_error("DTLS 设置失败：%d" % err)
 multiplayer.multiplayer_peer = peer
 ```
 
-客户端侧对应 `peer.get_peer().dtls_client_setup(hostname, client_options)`。
+客户端侧对应 `peer.get_host().dtls_client_setup("example.com", TLSOptions.client())`（`dtls_client_setup` 同样挂在 `ENetConnection` 上，第一个参数是用于证书校验的域名）。
 
 **前提与限制**：
 

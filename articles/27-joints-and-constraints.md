@@ -758,6 +758,8 @@ func create_domino_chain(count: int, spacing: float):
 
 ### 9.2 铰链关节马达
 
+上面是配置马达的独立辅助函数，下面是 `motorized_hinge.gd`（完整的关节节点脚本，保存为独立文件）：
+
 ```gdscript
 # 铰链关节马达配置
 func setup_hinge_motor(joint: HingeJoint3D):
@@ -772,7 +774,11 @@ func setup_hinge_motor(joint: HingeJoint3D):
     
     # 查询马达是否开启：用 get_flag(FLAG_ENABLE_MOTOR)
     print("Motor enabled: ", joint.get_flag(HingeJoint3D.FLAG_ENABLE_MOTOR))
+```
 
+保存为 `motorized_hinge.gd`：
+
+```gdscript
 # 速度控制示例
 class_name MotorizedHinge
 
@@ -874,6 +880,8 @@ func _physics_process(delta):
 
 ### 9.4 6DOF 关节多轴马达
 
+上面是 6DOF 马达配置的独立辅助函数，下面是机械臂控制器脚本（保存为独立文件）：
+
 ```gdscript
 # 6DOF 关节多轴马达配置
 # ⚠️ 4.x 没有 PARAM_LINEAR_MOTOR_ENABLED / PARAM_ANGULAR_MOTOR_ENABLED 这类"整轴开关"参数：
@@ -888,7 +896,11 @@ func setup_6dof_motors(joint: Generic6DOFJoint3D):
     joint.set_param_y(Generic6DOFJoint3D.PARAM_LINEAR_MOTOR_FORCE_LIMIT, 100.0)
     joint.set_flag_y(Generic6DOFJoint3D.FLAG_ENABLE_MOTOR, true)
     joint.set_flag_y(Generic6DOFJoint3D.FLAG_ENABLE_LINEAR_MOTOR, true)
+```
 
+保存为 `robotic_arm_controller.gd`：
+
+```gdscript
 # 机械臂控制器
 class_name RoboticArmController
 
@@ -1064,6 +1076,8 @@ func _play_break_effect():
 
 ### 10.3 高级断裂系统
 
+以下两个类分别保存为 `joint_breakage_system.gd` 与 `breakable_joint_base.gd`：
+
 ```gdscript
 # 高级断裂管理系统
 class_name JointBreakageSystem
@@ -1081,7 +1095,7 @@ func _ready():
         register_joint(joint)
 
 func register_joint(joint: Node):
-    if not joint.has_signal("joint_broken"):
+    if joint.has_signal("joint_broken"):
         joint.connect("joint_broken", _on_joint_broken.bind(joint))
     active_joints.append(joint)
 
@@ -1092,14 +1106,33 @@ func _on_joint_broken(joint: Node):
     # 触发连锁反应（可选）
     _check_chain_reaction(joint)
 
+func _get_connected_joints(broken_joint: Node) -> Array:
+    var result: Array = []
+    if not (broken_joint is Joint3D):
+        return result
+    var target_joint := broken_joint as Joint3D
+    for other in active_joints:
+        if other == broken_joint or not is_instance_valid(other) or not (other is Joint3D):
+            continue
+        var other_joint := other as Joint3D
+        var shares_a: bool = other_joint.node_a == target_joint.node_a or other_joint.node_a == target_joint.node_b
+        var shares_b: bool = other_joint.node_b == target_joint.node_a or other_joint.node_b == target_joint.node_b
+        if shares_a or shares_b:
+            result.append(other)
+    return result
+
 func _check_chain_reaction(broken_joint: Node):
     # 检查相邻关节是否也应该断裂
-    var neighbors = get_connected_joints(broken_joint)
+    var neighbors = _get_connected_joints(broken_joint)
     for neighbor in neighbors:
         # 增加相邻关节的受力
-        if neighbor is BreakableJoint:
-            neighbor.apply_stress(100.0)  # 额外应力
+        if neighbor.has_method("apply_stress"):
+            neighbor.call("apply_stress", 100.0)  # 额外应力
+```
 
+保存为 `breakable_joint_base.gd`：
+
+```gdscript
 # 可断裂关节基类
 class_name BreakableJointBase
 

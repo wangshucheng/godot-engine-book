@@ -38,6 +38,7 @@
 # 命名规范
 @tool
 class_name NamingConventions
+extends Node
 
 # 插件命名
 # - 使用帕斯卡命名法 (PascalCase)
@@ -1028,7 +1029,7 @@ extends EditorPlugin
 
 # 信号
 signal plugin_initialized
-signal error_occurred
+signal error_occurred(message: String)
 
 # 导出属性
 @export var debug_mode: bool = false

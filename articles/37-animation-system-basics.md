@@ -98,6 +98,7 @@
 ```gdscript
 # 动画时间管理
 class_name AnimationTimeManager
+extends Node
 
 @export var playback_speed: float = 1.0
 @export var time_scale: float = 1.0
@@ -134,7 +135,7 @@ extends AnimationPlayer
 
 func _ready():
     # 设置播放器
-    if not animation_name.empty():
+    if not animation_name.is_empty():
         play(animation_name)
 
     # 启用循环
@@ -178,16 +179,17 @@ func stop_animation():
 ```gdscript
 # 动画播放控制
 class_name AnimationPlaybackHelper
+extends Node
 
 @export var animation_player: AnimationPlayer
 @export var animation_name: String
 
 func _ready():
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         animation_player.play(animation_name)
 
 func play():
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         animation_player.play(animation_name)
 
 func stop():
@@ -228,7 +230,7 @@ extends Node3D
 @export var event_name: String
 
 func _ready():
-    if animation_player and not event_name.empty():
+    if animation_player and not event_name.is_empty():
         animation_player.animation_finished.connect(_on_animation_finished)
         animation_player.animation_started.connect(_on_animation_started)
 

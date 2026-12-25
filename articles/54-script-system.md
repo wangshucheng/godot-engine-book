@@ -631,7 +631,6 @@ func get_weak_reference() -> Object:
 ```gdscript
 # 代码组织优化
 class_name ScriptOrganization
-
 extends Node
 
 # 1. 使用常量定义魔法数字
@@ -643,7 +642,16 @@ const GRAVITY = 9.8
 enum GameState { MENU, PLAYING, PAUSED, GAME_OVER }
 var current_state: GameState = GameState.MENU
 
-# 3. 分组相关函数
+# 3. 导出变量分组：分组注解必须写在它所修饰的 @export 变量之前
+@export_group("Movement")
+@export_subgroup("Speed Settings")
+@export var speed: float = 5.0
+@export var jump_height: float = 3.0
+@export var health: int = 100
+
+@onready var cached_node: Node = get_node("NodePath")
+
+# 4. 分组相关函数
 #region Movement Functions
 
 func move_forward():
@@ -673,23 +681,13 @@ func use_skill():
 
 #endregion
 
-# 4. 使用工具函数
-class_name Utils:
+# 5. 内部工具类：脚本内的类用 class；class_name 只能用于脚本顶部的全局类名
+class Utils:
     static func clamp_value(value: float, min_val: float, max_val: float) -> float:
         return clamp(value, min_val, max_val)
-    
+
     static func lerp_value(from: float, to: float, t: float) -> float:
         return lerp(from, to, t)
-
-# 5. 导出变量用于编辑器配置
-@export var speed: float = 5.0
-@export var jump_height: float = 3.0
-@export var health: int = 100
-
-# 6. 使用注解
-@onready var cached_node = get_node("NodePath")
-@export_group("Movement")
-@export_subgroup("Speed Settings")
 ```
 
 ---

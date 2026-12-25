@@ -770,6 +770,7 @@ func _physics_process(delta):
 ```gdscript
 # 物理预算：按引擎实测的物理帧耗时决定是否降级
 class_name PhysicsBudget
+extends Node
 
 var max_physics_time_ms: float = 8.0  # 每帧最多 8ms 用于物理
 var idle_physics_ticks: int = 60      # 降级前的物理频率

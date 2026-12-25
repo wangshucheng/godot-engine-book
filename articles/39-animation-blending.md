@@ -69,6 +69,7 @@ Godot 的混合能力集中在 `AnimationNodeBlendTree`（混合树）里：树�
 ```gdscript
 # 动画混合参数
 class_name AnimationBlendParameters
+extends Node
 
 @export var blend_weight: float = 0.5
 @export var blend_mode: int = 0  # 0: linear, 1: add, 2: multiply
@@ -106,7 +107,7 @@ extends AnimationNodeBlend2
 @export var input_a: AnimationNode
 @export var input_b: AnimationNode
 
-func _ready():
+func _init():
     # AnimationNode 的输入端口用 add_input() / set_input_name() 声明，
     # 不是 set_input(index, node)。
     if input_a:
@@ -178,7 +179,7 @@ extends AnimationNodeAdd2
 @export var input_a: AnimationNode
 @export var input_b: AnimationNode
 
-func _ready():
+func _init():
     # Add2 的两个输入端口在编辑器里叫 "in" 与 "add"
     if input_a:
         add_input("in")
@@ -236,7 +237,7 @@ extends AnimationNodeBlend3
 @export var input_minus: AnimationNode
 @export var input_plus: AnimationNode
 
-func _ready():
+func _init():
     # Blend3 有三个输入：基础、-blend、+blend
     if input_base:
         add_input("in")

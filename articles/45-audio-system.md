@@ -589,7 +589,7 @@ extends AudioEffectReverb
 
 @export var preset_name: String = "default"
 
-func _ready():
+func _init():
     # 演示如何修改引擎原生属性
     room_size = 0.8
     damping = 0.5
@@ -640,7 +640,7 @@ extends AudioEffectEQ10
 @export var mid_gain: float = 1.0
 @export var high_gain: float = 1.0
 
-func _ready():
+func _init():
     # 设置均衡器参数
     update_parameters()
 
@@ -699,7 +699,7 @@ extends AudioEffectCompressor
 
 @export var preset_name: String = "default"
 
-func _ready():
+func _init():
     # 设置压缩器参数
     update_parameters()
 

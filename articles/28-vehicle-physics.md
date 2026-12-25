@@ -263,6 +263,7 @@ func control_wheels(wheels: Array, speeds: Array):
 #    按控制点【索引】在两点之间插值，拿它当"RPM → 扭矩"曲线用是错的。
 #    Curve（1D）的 sample(offset: float) 才是"给定横坐标取值"的语义。
 class_name VehicleEngine
+extends Node
 
 @export var max_power: float = 200      # 最大功率
 @export var max_rpm: float = 8000.0     # 最高转速
@@ -368,6 +369,7 @@ func apply_throttle(engine: VehicleEngine, speed: float):
 ```gdscript
 # 基础车辆控制器
 class_name VehicleController
+extends Node
 
 @export var max_steering_angle: float = deg_to_rad(30)
 @export var max_acceleration: float = 20
@@ -442,6 +444,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D):
 ```gdscript
 # 离合器控制
 class_name ClutchController
+extends Node
 
 @export var clutch_pressure: float = 0.0  # 0 = 完全接合，1 = 完全分离
 
@@ -821,9 +824,12 @@ func calculate_rpm(vehicle_speed: float, gear_ratio: float, final_drive: float, 
 
 ### 8.2 变速箱模拟
 
+手动变速箱作为场景中的 `Node` 节点工作（`_physics_process` 由引擎每物理帧调用），保存为 `manual_transmission.gd`：
+
 ```gdscript
 # 手动变速箱
 class_name ManualTransmission
+extends Node
 
 @export var gear_ratios: Array[float] = [3.5, 2.0, 1.4, 1.0, 0.8, 0.6]  # 6 速
 @export var final_drive: float = 3.5
@@ -872,7 +878,11 @@ func _update_rpm():
     # RPM 会根据车速和档位计算
     # 这里简化处理
     pass
+```
 
+自动变速箱继承它，保存为 `automatic_transmission.gd`：
+
+```gdscript
 # 自动变速箱
 class_name AutomaticTransmission
 
@@ -908,9 +918,12 @@ func _auto_shift():
 
 ### 8.3 差速器模拟
 
+三个差速器类各自保存为独立脚本文件：
+
 ```gdscript
 # 开放式差速器
 class_name OpenDifferential
+extends RefCounted
 
 @export var torque_split: float = 0.5  # 默认 50:50 分配
 
@@ -924,7 +937,11 @@ func calculate_wheel_torques() -> Dictionary:
         "left": input_torque * torque_split,
         "right": input_torque * (1.0 - torque_split)
     }
+```
 
+保存为 `limited_slip_differential.gd`：
+
+```gdscript
 # 限滑差速器（LSD）
 class_name LimitedSlipDifferential
 
@@ -952,9 +969,14 @@ func calculate_wheel_torques() -> Dictionary:
             "left": slow_wheel_torque,
             "right": fast_wheel_torque
         }
+```
 
+保存为 `all_wheel_drive.gd`：
+
+```gdscript
 # 全轮驱动（AWD）
 class_name AllWheelDrive
+extends RefCounted
 
 @export var front_torque_split: float = 0.4  # 前轮 40%，后轮 60%
 @export var center_diff_lock: bool = false
@@ -1072,7 +1094,7 @@ var drift_duration: float = 0.0
 
 signal drift_started
 signal drift_ended
-signal drift_scored
+signal drift_scored(score: int)
 
 func check_drift(vehicle_speed: float, slip_angle: float, slip_ratio: float) -> bool:
     # 速度检查
@@ -1275,8 +1297,8 @@ var total_score: int = 0
 var best_drift_angle: float = 0.0
 var longest_drift_duration: float = 0.0
 
-signal score_updated
-signal new_record
+signal score_updated(total_score: int, added_score: int)
+signal new_record(record_type: String, value: float)
 
 func add_drift_score(angle: float, duration: float, speed: float) -> int:
     # 基础分数

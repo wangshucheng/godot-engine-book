@@ -422,17 +422,20 @@ void SceneTree::_flush_delete_queue() {
 **为什么使用 queue_free()**：
 
 ```gdscript
-# ❌ 危险：立即释放可能导致问题
-func _process(delta):
-    if should_die:
-        free()  # 立即释放
-        # 但 _process() 还在继续执行！崩溃！
+extends Node
 
-# ✅ 安全：延迟释放
-func _process(delta):
+var should_die: bool = false
+
+# ❌ 危险：立即释放后，当前函数剩余语句仍会继续执行
+func die_immediately_bad() -> void:
     if should_die:
-        queue_free()  # 标记释放
-        # 当前帧继续执行，帧结束时真正释放
+        free()
+        print("这行在 free() 之后仍会执行，极易崩溃")
+
+# ✅ 安全：标记延迟释放，当前帧剩余逻辑正常走完
+func die_safely_good() -> void:
+    if should_die:
+        queue_free()
 ```
 
 ### 3.3 节点释放流程

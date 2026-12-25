@@ -76,10 +76,12 @@ func describe(value: Variant) -> String:
 ```gdscript
 # GDScript 异步编程
 class_name GDScriptAsync
+extends Node
 
 # 使用 await 等待信号
 func wait_for_signal(obj: Object, signal_name: String):
-    await obj.get(signal_name)
+    # 动态按名字等待信号要用 Signal(obj, 信号名) 构造 Signal 对象，不是 Object.get()
+    await Signal(obj, signal_name)
     print("Signal received")
 
 # 等待场景树信号
@@ -589,8 +591,11 @@ extends Node
 # 1. 命名规范
 var snake_case_variable: int  # 变量使用蛇形命名
 const CONSTANT_VALUE: int = 100  # 常量使用大写蛇形
-class_name ClassName  # 类使用帕斯卡命名
+class ClassName:
+    pass  # 类名使用帕斯卡命名（内部类用 class）
+
 func function_name():  # 函数使用蛇形命名
+    pass
 
 # 2. 类型注解
 var typed_var: int = 0
@@ -602,16 +607,16 @@ func small_function():  # 函数应该短小
     pass
 
 func single_responsibility():  # 单一职责
-    do_one_thing()
+    pass  # 函数体只实现一个职责对应的逻辑
 
 func descriptive_name():  # 描述性命名
     pass
 
 # 4. 注释规范
 # 单行注释使用 #
-"""
-多行注释使用三引号
-可以写详细说明
+const MULTILINE_TEXT := """
+多行字符串使用三引号
+可以写多行内容
 """
 
 # 5. 代码组织

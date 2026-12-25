@@ -338,65 +338,45 @@ void uninitialize_summator_module(ModuleInitializationLevel p_level) {
 
 `ClassDB::register_class<Summator>()` 是注册的核心：它把类的构造方法、`_bind_methods()` 中绑定的方法/属性/信号录入 ClassDB 数据库，之后脚本系统、编辑器、序列化系统才能「看见」这个类。
 
-### 3.4 预注册钩子：preregister_<模块名>_types（⚠️ 新版分支才有，4.3/4.4 不调用）
+### 3.4 关于「预注册钩子」：文档残留写法与 4.7.2 的真实边界
 
-如果模块需要在**一切内置类型注册之前**行动——典型场景是满足单例运行时依赖、或抢在引擎自身赋值之前覆盖某个方法回调——可以定义可选的预注册函数。
+有些文章会提到给模块定义 `preregister_<模块名>_types()`，用来在引擎注册其他内置类型之前先行动。先给结论：**在本书基线 4.7.2（以及 4.3–4.7 各小版本）上，构建系统不会调用模块的预注册函数，写了也不会执行。**
 
-> **⚠️ 版本限定（务必先读）**
->
-> 这个钩子**不在本书基线（4.3）的能力范围内**。经核对引擎构建脚本：
->
-> - Godot **4.3 / 4.4** 的 `modules/SCsub` 手写生成两类调用——`initialize_<模块名>_module(p_level)` 与 `uninitialize_<模块名>_module(p_level)`；**4.7.2 改成由 `misc/modules_builders.py` 生成 `register_module_types.gen.cpp`**，预注册调用到底生不生成要看那个生成器；
-> - Godot **4.4** 的 `SConstruct` 中检索不到 `PREREGISTER` 字样；
-> - 4.5 及以后分支把生成逻辑挪进了 `modules/modules_builders.py`，但该文件里同样**没有**预注册调用的生成代码。
->
-> 也就是说：在 4.3 / 4.4 上照下面写，你的 `preregister_<模块名>_types()` 函数**会被静默忽略**——不报错、也不执行，看起来「配了但没用」。**4.7.2 的生成机制也变了**：`modules/SCsub` 不再手写这些调用，而是交给 `misc/modules_builders.py` 的 `register_module_types_builder` 生成 `register_module_types.gen.cpp`。该机制在更新的官方文档（4.7 文档页）中才有明确描述；**使用前请以你所用引擎分支的 `modules/SCsub` / `misc/modules_builders.py` 是否确实生成了预注册调用为准**，不要只看宏有没有定义。
+经核对官方构建源码与文档，事实如下：
 
-这需要显式声明一个宏，告诉构建系统在编译期生成对应的调用代码：
+- **模块初始化入口只有两个**：`initialize_<模块名>_module(p_level)` 与 `uninitialize_<模块名>_module(p_level)`，声明在 `modules/register_module_types.h`（该头文件里没有 `preregister_module_types`）。
+- **生成器在 `modules/modules_builders.py`**（注意真实路径是 `modules/` 下，不是 `misc/`）：`modules/SCsub` 调用其中的 `register_module_types_builder` 生成 `register_module_types.gen.cpp`。无论 4.3/4.4 的 `modules/SCsub` 手写模板，还是 4.5 起拆出的 `modules/modules_builders.py`（含 4.7.2 与当前 master），生成内容都只有 `initialize_...` 和 `uninitialize_...` 两组调用，**没有 `preregister_` 分支**。
+- **`MODULE_*_HAS_PREREGISTER` 是残留宏**：在引擎源码中，它只剩 `modules/openxr/register_types.h` 和 `modules/glslang/register_types.h` 里的 `#define` 定义，没有任何构建脚本消费它。
+- **为什么官方文档里能看到**：官方 C++ 模块文档（现路径 `engine_details/engine_api/custom_modules_in_cpp.html`）仍保留 `MODULE_SUMMATOR_HAS_PREREGISTER` 小节，但同一段示例还在使用更早期的 `register_summator_types()` 函数签名，属于未同步更新的文档残留。
 
-`register_types.h`：
+因此，不要在自己模块里依赖下面这种「文档残留写法」（仅作对照识别，**照抄后函数不会被执行**）：
 
 ```cpp
+// 对照说明：以下宏与函数在 4.7.2 构建中不会被生成器调用
 #define MODULE_SUMMATOR_HAS_PREREGISTER
 void preregister_summator_types();
 
-void initialize_summator_module(ModuleInitializationLevel p_level);
-void uninitialize_summator_module(ModuleInitializationLevel p_level);
+void preregister_summator_types() {
+    // 定义了也不会被引擎调用——生成器不会把它写进 register_module_types.gen.cpp。
+}
 ```
 
-`register_types.cpp`：
+如果确实需要尽早执行初始化逻辑，可用的正规入口是模块初始化函数的**初始化级别参数 `p_level`**：`initialize_<模块名>_module(p_level)` 会按 `MODULE_INITIALIZATION_LEVEL_CORE`、`SERVERS`、`SCENE`、`EDITOR` 多个级别依次回调。把早期逻辑放进 `CORE` 分支，并只依赖该级别已经就绪的引擎类型：
 
 ```cpp
-#include "register_types.h"
-
-#include "core/object/class_db.h"
-#include "summator.h"
-
-void preregister_summator_types() {
-    // 在任何其他核心类型注册之前被调用。
-    // 本例无需操作。
-}
-
 void initialize_summator_module(ModuleInitializationLevel p_level) {
+    if (p_level == MODULE_INITIALIZATION_LEVEL_CORE) {
+        // 核心级别初始化：早于 SCENE 级别的常规类注册。
+        return;
+    }
     if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
         return;
     }
     ClassDB::register_class<Summator>();
 }
-
-void uninitialize_summator_module(ModuleInitializationLevel p_level) {
-    if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-        return;
-    }
-    // 本例无需清理。
-}
 ```
 
-要点：
-
-- 宏名规则是 `MODULE_<模块名大写>_HAS_PREREGISTER`，模块名必须转为大写；
-- 预注册函数不带初始化级别参数，它只在预注册阶段被调用一次；
-- **定义宏 ≠ 会被调用**：除定义宏之外，还要求所用引擎分支的构建系统确实会为它生成调用代码——4.3 / 4.4 不生成（见上方版本限定）。
+> 提示：若未来某个引擎分支真正新增了预注册生成逻辑，以该分支 `modules/modules_builders.py` 的 `register_module_types_builder` 源码为准判断，而不是只看文档或头文件里的宏。
 
 ---
 

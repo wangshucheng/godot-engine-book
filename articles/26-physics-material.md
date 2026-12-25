@@ -350,13 +350,14 @@ func _get_base_material(surface: String) -> PhysicsMaterial:
 ```gdscript
 # 碰撞粒子效果
 class_name CollisionParticleEffect
+extends RigidBody3D
 
 @export var particle_scene: PackedScene
 @export var min_velocity: float = 5.0
 
 func _ready():
-    $RigidBody3D.contact_monitor = true
-    $RigidBody3D.max_contacts_reported = 4
+    contact_monitor = true
+    max_contacts_reported = 4
 
 func _integrate_forces(state: PhysicsDirectBodyState3D):
     for i in range(state.get_contact_count()):
@@ -370,7 +371,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D):
 
 func _spawn_particles(position: Vector3, normal: Vector3):
     if particle_scene:
-        var particles = particle_scene.instantiate()
+        var particles := particle_scene.instantiate() as Node3D
         particles.global_transform.origin = position
         particles.look_at(position + normal)
         get_tree().current_scene.add_child(particles)
@@ -381,6 +382,7 @@ func _spawn_particles(position: Vector3, normal: Vector3):
 ```gdscript
 # 碰撞音效
 class_name CollisionSoundEffect
+extends RigidBody3D
 
 @export var audio_stream: AudioStream
 @export var min_velocity: float = 3.0
@@ -394,8 +396,8 @@ func _ready():
     audio_player.volume_db = -20
     add_child(audio_player)
     
-    $RigidBody3D.contact_monitor = true
-    $RigidBody3D.max_contacts_reported = 4
+    contact_monitor = true
+    max_contacts_reported = 4
 
 func _integrate_forces(state: PhysicsDirectBodyState3D):
     for i in range(state.get_contact_count()):
@@ -414,6 +416,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D):
 ```gdscript
 # 碰撞痕迹（如弹孔、划痕）
 class_name CollisionDecal
+extends RigidBody3D
 
 @export var decal_scene: PackedScene
 @export var min_velocity: float = 10.0
@@ -432,7 +435,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D):
 
 func _spawn_decal(position: Vector3, normal: Vector3, collider: Node):
     if decal_scene and collider:
-        var decal = decal_scene.instantiate()
+        var decal := decal_scene.instantiate() as Node3D
         decal.global_transform.origin = position
         # ⚠️ Basis 没有单个 Vector3 的构造函数（Basis(normal) 是非法的）。
         #    让贴花朝向法线，用 look_at_from_position：
