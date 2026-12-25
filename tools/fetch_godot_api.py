@@ -16,6 +16,7 @@
       https://cdn.jsdelivr.net/gh/godotengine/godot@<tag>/... 这条 CDN。
 """
 import argparse
+import io
 import json
 import os
 import re
@@ -74,7 +75,7 @@ def list_paths(tag: str):
     if data is None:
         raise RuntimeError(f"取类参考清单失败：{last}")
     if data.get("truncated"):
-        print("  ⚠ GitHub tree 响应被截断，类参考清单可能不完整")
+        raise RuntimeError("GitHub tree 响应被截断，拒绝使用不完整类参考清单")
 
     paths = [t["path"] for t in data.get("tree", []) if t["type"] == "blob"]
     want = [p for p in paths
@@ -83,6 +84,8 @@ def list_paths(tag: str):
                  or "/doc_classes/" in p
                  or p.startswith("editor/doc_classes/"))]
     want = sorted(want)
+    if len(want) < 500:
+        raise RuntimeError(f"类参考清单数量异常（{len(want)}），拒绝写入缓存")
     os.makedirs(CACHE_BASE, exist_ok=True)
     with open(cache, "w", encoding="utf-8") as f:
         json.dump(want, f)
@@ -112,8 +115,12 @@ def fetch_one(args):
             req = urllib.request.Request(url, headers={"User-Agent": "curl/8"})
             with urllib.request.urlopen(req, timeout=45) as r:
                 data = r.read()
-            if b"<class" not in data[:300] and b"@GlobalScope" not in data[:300]:
-                return (path, "notclass")
+            try:
+                parsed = ET.fromstring(data)
+                if parsed.tag != "class" or not parsed.get("name"):
+                    raise ValueError("XML root is not <class name=...>")
+            except ET.ParseError as pe:
+                raise ValueError(f"XML parse failed (truncated?): {pe}") from pe
             os.makedirs(cache_dir(tag), exist_ok=True)
             with open(dest, "wb") as f:
                 f.write(data)
@@ -163,23 +170,51 @@ def collect(root):
                 t = child.get("type") or ""
                 if t:
                     out["t"][n] = t
+            # Godot 文档生成器会把作为属性 getter/setter 的方法从 <methods> 中省略，
+            # 只在 <member getter=... setter=...> 上标注；它们都是可调用的脚本方法。
+            for acc in (child.get("getter"), child.get("setter")):
+                if acc:
+                    out["m"].add(acc)
     return out
 
 
-def build_index(tag: str):
+def build_index(tag: str, paths=None, cache_base: str = CACHE_BASE, index_path: str = INDEX):
+    cache = os.path.join(cache_base, tag)
+    if paths is None:
+        manifest_file = os.path.join(cache_base, tag + ".paths.json")
+        manifest_in_dir = os.path.join(cache, "manifest.json")
+        if os.path.exists(manifest_file):
+            with io.open(manifest_file, encoding="utf-8") as f:
+                paths = json.load(f)
+        elif os.path.exists(manifest_in_dir):
+            with io.open(manifest_in_dir, encoding="utf-8") as f:
+                paths = json.load(f)
+        else:
+            raise RuntimeError("缺少类参考清单缓存（paths.json / manifest.json），拒绝扫描目录猜测清单")
+    if not paths:
+        raise RuntimeError("类参考清单为空，拒绝构建索引")
+
+    paths = list(paths)
+    missing = [p for p in paths
+               if not os.path.exists(os.path.join(cache, p.replace("/", "__")))]
+    if missing:
+        raise RuntimeError(
+            f"清单中有 {len(missing)} 个 XML 缓存缺失，拒绝构建残缺索引；首个缺失：{missing[0]}")
+
     classes = {}
     skipped = []
-    cache = cache_dir(tag)
-    for fn in sorted(os.listdir(cache)):
-        path = os.path.join(cache, fn)
+    for p in sorted(paths):
+        path = os.path.join(cache, p.replace("/", "__"))
         try:
             root = ET.parse(path).getroot()
+            if root.tag != "class" or not root.get("name"):
+                raise ValueError("XML root is not <class name=...>")
         except Exception as e:  # noqa: BLE001
-            skipped.append((fn, type(e).__name__))
+            skipped.append((p, f"{type(e).__name__}: {e}"))
             continue
         cname = root.get("name")
-        if not cname:
-            continue
+        if cname in classes:
+            raise RuntimeError(f"不同 XML 解析出重复类名 {cname}（{p}），拒绝覆盖")
         c = collect(root)
         entry = {
             "inherits": root.get("inherits") or "",
@@ -194,6 +229,10 @@ def build_index(tag: str):
             entry["e"] = ";".join(k + ":" + " ".join(sorted(v))
                                  for k, v in sorted(c["e"].items()))
         classes[cname] = entry
+
+    if skipped:
+        raise RuntimeError(
+            f"{len(skipped)} 个 XML 解析失败，拒绝生成残缺索引；首个：{skipped[0]}")
 
     glob = classes.pop("@GlobalScope", None)
     global_entry = {"m": "", "c": "", "e": ""}
@@ -217,31 +256,111 @@ def build_index(tag: str):
     out = {
         "version": tag.replace("-stable", ""),
         "source": (f"godotengine/godot @ {tag}: doc/classes/*.xml + "
-                   "modules/*/doc_classes/*.xml + editor/doc_classes/*.xml"),
+                   "modules/*/doc_classes/*.xml + platform/*/doc_classes/*.xml"),
         "class_count": len(classes),
         "classes": classes,
         "global": global_entry,
         "singletons": singletons,
     }
-    with open(INDEX, "w", encoding="utf-8", newline="\r\n") as f:
+    os.makedirs(os.path.dirname(os.path.abspath(index_path)), exist_ok=True)
+    tmp_index = index_path + ".tmp"
+    with io.open(tmp_index, "w", encoding="utf-8", newline="\n") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
         f.write("\n")
-    print(f"索引已生成: {INDEX}")
-    print(f"  类数量: {len(classes)}  文件大小: {os.path.getsize(INDEX)} 字节")
-    if skipped:
-        print(f"  跳过: {len(skipped)} 个无法解析的 XML")
+    os.replace(tmp_index, index_path)
+    print(f"索引已生成: {index_path}")
+    print(f"  类数量: {len(classes)}  文件大小: {os.path.getsize(index_path)} 字节")
     return out
+
+
+def run_selftest() -> int:
+    """离线自检 collect 解析与 build_index 完整性/原子替换保证（不访问网络、不碰正式索引）。"""
+    import tempfile
+    failures = 0
+
+    def check(desc, cond):
+        nonlocal failures
+        if cond:
+            print(f"[ ok ] {desc}")
+        else:
+            print(f"[FAIL] {desc}")
+            failures += 1
+
+    xml_str = """<class name="DemoNode" inherits="Node">
+      <methods><method name="real_method"/></methods>
+      <members>
+        <member name="hp" type="int" getter="get_hp" setter="set_hp"/>
+      </members>
+      <constants><constant name="MODE_A" value="0" enum="Mode"/></constants>
+    </class>"""
+    c = collect(ET.fromstring(xml_str))
+    check("getter/setter 收进方法集合 m", {"get_hp", "set_hp", "real_method"}.issubset(c["m"]))
+    check("属性名与类型仍正确记录", "hp" in c["p"] and c["t"].get("hp") == "int")
+    check("枚举常量同时进 c 与 e", "MODE_A" in c["c"] and "MODE_A" in c["e"].get("Mode", []))
+
+    with tempfile.TemporaryDirectory() as td:
+        tag = "9.9.9-selftest"
+        cdir = os.path.join(td, tag)
+        os.makedirs(cdir)
+        idx_file = os.path.join(td, "index.json")
+        with io.open(idx_file, "w", encoding="utf-8") as f:
+            f.write("{\"sentinel\": true}\n")
+        p1 = "doc/classes/OnlyGood.xml"
+        good_xml = ('<?xml version="1.0" encoding="utf-8"?>\n'
+                    '<class name="OnlyGood" inherits="RefCounted">'
+                    '<members><member name="hp" getter="get_hp" setter="set_hp"/></members></class>')
+        with io.open(os.path.join(cdir, p1.replace("/", "__")), "w", encoding="utf-8") as f:
+            f.write(good_xml)
+        with io.open(os.path.join(cdir, "doc__classes__Stray.xml"), "w", encoding="utf-8") as f:
+            f.write('<class name="StrayClass"></class>')
+
+        missing_raised = False
+        try:
+            build_index(tag, paths=[p1, "doc/classes/Missing.xml"], cache_base=td, index_path=idx_file)
+        except RuntimeError:
+            missing_raised = True
+        check("清单缺文件时拒绝构建且不覆盖已有索引",
+              missing_raised and io.open(idx_file, encoding="utf-8").read() == '{"sentinel": true}\n')
+
+        p2 = "doc/classes/Broken.xml"
+        with io.open(os.path.join(cdir, p2.replace("/", "__")), "w", encoding="utf-8") as f:
+            f.write("<class name='Broken'>")
+        corrupt_raised = False
+        try:
+            build_index(tag, paths=[p1, p2], cache_base=td, index_path=idx_file)
+        except RuntimeError:
+            corrupt_raised = True
+        check("坏 XML 时拒绝构建且不覆盖已有索引",
+              corrupt_raised and io.open(idx_file, encoding="utf-8").read() == '{"sentinel": true}\n')
+
+        out = build_index(tag, paths=[p1], cache_base=td, index_path=idx_file)
+        raw = open(idx_file, "rb").read()
+        check("按清单构建（忽略目录多余 XML）且输出 LF 原子写入",
+              "OnlyGood" in out["classes"] and "StrayClass" not in out["classes"]
+              and b"\r" not in raw and b"set_hp" in raw)
+
+    print(f"\nfetch_godot_api 自检: {6 - failures}/6 通过")
+    return 1 if failures else 0
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="4.7.2-stable")
     ap.add_argument("--index-only", action="store_true")
+    ap.add_argument("--selftest", action="store_true",
+                    help="离线运行解析与构建完整性自检（不访问网络）")
     args = ap.parse_args()
 
+    if args.selftest:
+        return run_selftest()
+
+    paths = None
     if not args.index_only:
         paths = list_paths(args.tag)
         print(f"目标类参考 XML: {len(paths)} 个")
+        os.makedirs(cache_dir(args.tag), exist_ok=True)
+        with io.open(os.path.join(cache_dir(args.tag), "manifest.json"), "w", encoding="utf-8", newline="\n") as mf:
+            json.dump(paths, mf)
         ok = bad = 0
         errors = []
         with ThreadPoolExecutor(max_workers=12) as ex:
@@ -254,10 +373,10 @@ def main():
         print(f"下载完成: {ok} 成功 / {bad} 失败")
         for p, st in errors[:10]:
             print("   ", st, p)
-        if bad > len(paths) * 0.02:
-            print("失败率过高，请重跑本脚本（CDN 限流时重跑通常即可）")
+        if bad > 0 or ok != len(paths):
+            print("存在下载失败项，拒绝构建并覆盖正式索引；请网络恢复后重跑（已有缓存会命中复用）。")
             return 2
-    build_index(args.tag)
+    build_index(args.tag, paths=paths)
     return 0
 
 

@@ -384,11 +384,7 @@ class Allowlist:
             return True
         if f"{rule}|{token}@{filename}" in self.entries:
             return True
-        # 成员级条目允许只写成员名：`Node.foo` 也能命中 `unknown_member|foo`
-        if rule == "unknown_member" and "." in token:
-            base = token.rsplit(".", 1)[-1]
-            if f"{rule}|{base}" in self.entries:
-                return True
+        # 不允许裸成员名跨类通配：成员级条目必须用精确 Class.member（推荐再加 @file 限定文件）。
         return False
 
 
@@ -1291,6 +1287,12 @@ SELFTEST_CASES = [
 ]
 
 
+def _make_allow(entries_dict):
+    a = Allowlist.__new__(Allowlist)
+    a.entries = dict(entries_dict)
+    return a
+
+
 def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
     """自检用**空白名单**：这里验证的是判据本身的能力，
     而不是在书稿语境下某个符号该不该被放行。
@@ -1316,7 +1318,21 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
             failures += 1
         else:
             print(f"[ ok ] {desc}")
-    print(f"\n自检: {len(SELFTEST_CASES) - failures}/{len(SELFTEST_CASES)} 通过")
+    allow_cases = [
+        ("白名单 @file 限定只对指定文件生效", lambda: (
+            (lambda a: a.allows("unknown_member", "Curve.foo", "a.md") and not a.allows("unknown_member", "Curve.foo", "b.md"))(
+                _make_allow({"unknown_member|Curve.foo@a.md": "t"})))),
+        ("白名单不允许裸成员名跨类通配", lambda: (
+            not _make_allow({"unknown_member|Curve.bar": "t"}).allows("unknown_member", "Other.bar", "a.md"))),
+    ]
+    for desc, fn in allow_cases:
+        if fn():
+            print(f"[ ok ] {desc}")
+        else:
+            print(f"[FAIL] 白名单作用域判据失效：{desc}")
+            failures += 1
+    total_checks = len(SELFTEST_CASES) + len(allow_cases)
+    print(f"\n自检: {total_checks - failures}/{total_checks} 通过")
     return 1 if failures else 0
 
 
