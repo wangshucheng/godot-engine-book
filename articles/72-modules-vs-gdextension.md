@@ -1091,8 +1091,8 @@ ABI 兼容三定律:
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [What is GDExtension?](https://docs.godotengine.org/en/stable/tutorials/scripting/gdextension/what_is_gdextension.html)
-- **官方文档**: [GDExtension C++ example](https://docs.godotengine.org/en/stable/tutorials/scripting/gdextension/gdextension_cpp_example.html)
+- **官方文档**: [What is GDExtension?](https://docs.godotengine.org/en/stable/engine_details/engine_api/gdextension/what_is_gdextension.html)
+- **官方文档**: [GDExtension C++ example](https://docs.godotengine.org/en/stable/tutorials/scripting/cpp/gdextension_cpp_example.html)
 - **官方文档**: [Custom modules in C++](https://docs.godotengine.org/en/latest/engine_details/engine_api/custom_modules_in_cpp.html)
 - **官方文档**: [Extending the engine API（引擎 API 扩展总览）](https://docs.godotengine.org/en/latest/engine_details/engine_api/index.html)
 - **源码位置**: 引擎模块目录 `godot/modules/`；资源加载器 `godot/core/io/resource_loader.h`；godot-cpp 绑定 [github.com/godotengine/godot-cpp](https://github.com/godotengine/godot-cpp)

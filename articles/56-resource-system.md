@@ -835,7 +835,7 @@ func get_stats() -> Dictionary:
 
 - **官方文档**: [Godot Resources](https://docs.godotengine.org/en/stable/tutorials/scripting/resources.html)
 - **源码位置**: `core/io/`
-- **技术博客**: [Godot Resource System Guide](https://godotengine.org/article/resource-system-guide/)
+- **官方文档**: [Resource 资源官方教程](https://docs.godotengine.org/en/stable/tutorials/scripting/resources.html)
 
 ---
 

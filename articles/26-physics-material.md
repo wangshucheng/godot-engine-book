@@ -594,7 +594,7 @@ PhysicsServer3D.joint_set_solver_priority(j_rid, 10)
 - **官方文档**: [Godot PhysicsMaterial](https://docs.godotengine.org/en/stable/classes/class_physicsmaterial.html)
 - **材质参考**: [Physics Material Properties](https://docs.godotengine.org/en/stable/tutorials/physics/physics_introduction.html)
 - **源码位置**: `scene/resources/physics_material.cpp`
-- **技术博客**: [Godot Physics Materials Guide](https://godotengine.org/article/physics-materials-guide/)
+- **类参考**: [PhysicsMaterial 参数与混合规则](https://docs.godotengine.org/en/stable/classes/class_physicsmaterial.html)
 
 ---
 

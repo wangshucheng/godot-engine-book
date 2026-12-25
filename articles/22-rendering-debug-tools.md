@@ -919,7 +919,7 @@ Vulkan Validation Layer:
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [命令行教程（命令行参数）](https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html)、[使用 Viewport](https://docs.godotengine.org/en/stable/tutorials/rendering/viewports.html)、[调试与可视化](https://docs.godotengine.org/en/stable/tutorials/editor/debugging.html)
+- **官方文档**: [命令行教程（命令行参数）](https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html)、[使用 Viewport](https://docs.godotengine.org/en/stable/tutorials/rendering/viewports.html)、[调试工具概览](https://docs.godotengine.org/en/stable/tutorials/scripting/debug/overview_of_debugging_tools.html)
 - **类参考**: [Viewport](https://docs.godotengine.org/en/stable/classes/class_viewport.html)、[Performance](https://docs.godotengine.org/en/stable/classes/class_performance.html)、[SceneTree](https://docs.godotengine.org/en/stable/classes/class_scenetree.html)、[RenderingServer](https://docs.godotengine.org/en/stable/classes/class_renderingserver.html)
 - **源码位置**: `servers/rendering/rendering_server.h`（`get_frame_profile()` / `FrameProfileArea`）、`servers/rendering/renderer_viewport.cpp`、`main/main.cpp`（命令行开关的注册处）
 - **第三方工具**: [RenderDoc](https://renderdoc.org/)、[apitrace](https://github.com/apitrace/apitrace)、[NVIDIA Nsight](https://developer.nvidia.com/nsight)

@@ -1030,7 +1030,7 @@ func _add_repository_to_manager(repo: Dictionary):
 - **官方文档 · 创建与使用插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/index.html>
 - **官方文档 · 检查器插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/inspector_plugins.html>
 - **官方文档 · 导入插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/import_plugins.html>
-- **官方文档 · 插件命令行**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/command_line_editor.html>
+- **官方文档 · 插件命令行**: <https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html>
 - **AssetLib**: <https://godotengine.org/asset-library>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorplugin.html>
 - **源码位置**: `editor/plugins/editor_plugin.cpp`, `editor/editor_node.cpp`（解析 `plugin.cfg`）

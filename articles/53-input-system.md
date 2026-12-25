@@ -1219,7 +1219,7 @@ func print_input_stats():
 
 - **官方文档**: [Godot Input](https://docs.godotengine.org/en/stable/tutorials/inputs/index.html)
 - **源码位置**: `core/input/`
-- **技术博客**: [Godot Input System Guide](https://godotengine.org/article/input-system-guide/)
+- **官方博客**: [Agile input processing（输入处理官方博客）](https://godotengine.org/article/agile-input-processing-is-here-for-smoother-gameplay/)
 
 ---
 

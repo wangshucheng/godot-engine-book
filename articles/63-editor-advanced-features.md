@@ -415,7 +415,7 @@ func get_plugin_version(plugin_dir_name: String) -> String:
 
 ## 🔗 延伸阅读
 
-- **官方文档 · EditorScript**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/scripting_the_editor.html>
+- **官方文档 · 在编辑器中运行代码（EditorScript）**: <https://docs.godotengine.org/en/stable/tutorials/plugins/running_code_in_the_editor.html>
 - **官方文档 · 插件总览**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/index.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorscript.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorplugin.html>

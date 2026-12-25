@@ -1156,10 +1156,10 @@ func _setup_low_precision_collision():
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [Godot Collision Detection](https://docs.godotengine.org/en/stable/tutorials/physics/using_kinematic_body_3d.html)
+- **官方文档**: [3D 碰撞形状官方教程](https://docs.godotengine.org/en/stable/tutorials/physics/collision_shapes_3d.html)
 - **物理查询**: [PhysicsDirectBodyState3D](https://docs.godotengine.org/en/stable/classes/class_physicsdirectbodystate3d.html)
 - **源码位置**: `servers/physics_3d/`, `scene/3d/physics/area_3d.cpp`
-- **技术博客**: [Godot Physics Optimization](https://godotengine.org/article/physics-optimization/)
+- **官方文档**: [CPU 优化教程（物理与逻辑性能）](https://docs.godotengine.org/en/stable/tutorials/performance/cpu_optimization.html)
 
 ---
 

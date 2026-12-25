@@ -1001,7 +1001,7 @@ func _report() -> void:
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [3D 粒子系统](https://docs.godotengine.org/en/stable/tutorials/3d/particles/index.html)、[粒子材质](https://docs.godotengine.org/en/stable/tutorials/3d/particles/process_material.html)、[粒子着色器（Shader reference）](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/particle_shader.html)
+- **官方文档**: [3D 粒子系统](https://docs.godotengine.org/en/stable/tutorials/3d/particles/index.html)、[粒子过程材质属性](https://docs.godotengine.org/en/stable/tutorials/3d/particles/process_material_properties.html)、[粒子着色器（Shader reference）](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/particle_shader.html)
 - **类参考**: [GPUParticles3D](https://docs.godotengine.org/en/stable/classes/class_gpuparticles3d.html)、[CPUParticles3D](https://docs.godotengine.org/en/stable/classes/class_cpuparticles3d.html)、[ParticleProcessMaterial](https://docs.godotengine.org/en/stable/classes/class_particleprocessmaterial.html)、[StandardMaterial3D](https://docs.godotengine.org/en/stable/classes/class_standardmaterial3d.html)
 - **源码位置**: `scene/3d/gpu_particles_3d.h`、`scene/3d/cpu_particles_3d.h`、`scene/resources/particle_process_material.cpp`、`servers/rendering/renderer_rd/shaders/storage/`
 

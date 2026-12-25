@@ -20,4 +20,4 @@
 **更新**: 2026-12-26  
 **许可**: CC BY-NC-SA 4.0
 
-![Godot](https://godotengine.org/themes/godotengine/assets/logo.svg)
+![Godot](assets/logo.svg)

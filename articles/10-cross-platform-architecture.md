@@ -442,7 +442,7 @@ Unity -batchmode -quit -projectPath . \
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [跨平台发布](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_different.html)、[命令行参数](https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html)
+- **官方文档**: [项目导出与跨平台发布](https://docs.godotengine.org/en/stable/tutorials/export/exporting_projects.html)、[命令行参数](https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html)
 - **类参考**: [OS](https://docs.godotengine.org/en/stable/classes/class_os.html)、[DisplayServer](https://docs.godotengine.org/en/stable/classes/class_displayserver.html)、[ProjectSettings](https://docs.godotengine.org/en/stable/classes/class_projectsettings.html)
 - **源码位置**: `core/os/os.cpp`、`servers/display/display_server.cpp`
 

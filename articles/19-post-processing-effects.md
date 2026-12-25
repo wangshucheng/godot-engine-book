@@ -972,7 +972,7 @@ func _process(delta):
 - **官方文档**: [环境与后处理（Environment and post-processing）](https://docs.godotengine.org/en/stable/tutorials/3d/environment_and_post_processing.html)、[合成器（Compositor）](https://docs.godotengine.org/en/stable/tutorials/rendering/compositor.html)
 - **类参考**: [WorldEnvironment](https://docs.godotengine.org/en/stable/classes/class_worldenvironment.html)、[Environment](https://docs.godotengine.org/en/stable/classes/class_environment.html)、[CompositorEffect](https://docs.godotengine.org/en/stable/classes/class_compositoreffect.html)、[Compositor](https://docs.godotengine.org/en/stable/classes/class_compositor.html)、[RenderData](https://docs.godotengine.org/en/stable/classes/class_renderdata.html)、[RenderSceneBuffersRD](https://docs.godotengine.org/en/stable/classes/class_renderscenebuffersrd.html)
 - **源码位置**: `scene/resources/compositor.cpp`（`Compositor` 与 `CompositorEffect` 两个类）、`servers/rendering/renderer_rd/renderer_compositor_rd.cpp`、`servers/rendering/renderer_rd/renderer_scene_render_rd.cpp`、`servers/rendering/renderer_rd/effects/`
-- **技术博客**: [Godot 4.0 Post-processing Deep Dive](https://godotengine.org/article/godot-4-0-post-processing-deep-dive/)
+- **官方文档**: [自定义后处理官方教程](https://docs.godotengine.org/en/stable/tutorials/shaders/custom_postprocessing.html)
 
 ---
 

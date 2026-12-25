@@ -1150,7 +1150,7 @@ multiplayer.multiplayer_peer = peer
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [Godot Network Optimization](https://docs.godotengine.org/en/stable/tutorials/networking/optimization.html)
+- **官方文档**: [Godot 官方网络文档索引](https://docs.godotengine.org/en/stable/tutorials/networking/index.html)
 - **Gaffer On Games**: 网络优化系列文章
 - **Valve Source Networking**: Source 引擎优化实践
 

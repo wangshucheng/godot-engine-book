@@ -861,7 +861,7 @@ print(get_tree().get_node_count())
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [内存使用](https://docs.godotengine.org/en/stable/tutorials/performance/using_servers.html)、[优化内存使用](https://docs.godotengine.org/en/stable/tutorials/performance/optimizing_memory_usage.html)
+- **官方文档**: [服务器层资源与内存管理](https://docs.godotengine.org/en/stable/tutorials/performance/using_servers.html)、[通用性能优化指南](https://docs.godotengine.org/en/stable/tutorials/performance/general_optimization.html)
 - **类参考**: [RefCounted](https://docs.godotengine.org/en/stable/classes/class_refcounted.html)、[WeakRef](https://docs.godotengine.org/en/stable/classes/class_weakref.html)、[Resource](https://docs.godotengine.org/en/stable/classes/class_resource.html)
 - **源码位置**: `core/object/ref_counted.h`、`core/object/ref_counted.h`
 

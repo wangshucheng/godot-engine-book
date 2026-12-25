@@ -1209,7 +1209,7 @@ func generate_template_report(template_name: String) -> Dictionary:
 ## 🔗 延伸阅读
 
 - **官方文档 · 创建和使用插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/index.html>
-- **官方文档 · 脚本模板**: <https://docs.godotengine.org/en/stable/tutorials/editor/script_templates.html>
+- **官方文档 · 脚本模板**: <https://docs.godotengine.org/en/stable/tutorials/scripting/creating_script_templates.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_configfile.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_diraccess.html>
 - **源码位置**: `editor/editor_node.cpp`（解析 `plugin.cfg`）

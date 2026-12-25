@@ -916,8 +916,8 @@ scons platform=windows target=editor tests=yes -j8
 ## 🔗 延伸阅读
 
 - **官方文档（本章主要事实来源）**: [Custom modules in C++](https://docs.godotengine.org/en/latest/engine_details/engine_api/custom_modules_in_cpp.html)
-- **官方文档**: [What is GDExtension?](https://docs.godotengine.org/en/stable/tutorials/scripting/gdextension/what_is_gdextension.html)
-- **官方文档**: [GDExtension C++ example](https://docs.godotengine.org/en/stable/tutorials/scripting/gdextension/gdextension_cpp_example.html)
+- **官方文档**: [What is GDExtension?](https://docs.godotengine.org/en/stable/engine_details/engine_api/gdextension/what_is_gdextension.html)
+- **官方文档**: [GDExtension C++ example](https://docs.godotengine.org/en/stable/tutorials/scripting/cpp/gdextension_cpp_example.html)
 - **官方文档**: [Binding to external libraries](https://docs.godotengine.org/en/latest/engine_details/engine_api/binding_to_external_libraries.html)
 - **源码位置**: `godot/modules/`（官方模块集合，最好的学习素材）
 - **源码位置**: `godot/modules/register_module_types.h`、`godot/modules/gdscript/`（一个完整的复杂模块范例）

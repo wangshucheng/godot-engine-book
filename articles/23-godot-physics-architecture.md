@@ -826,7 +826,7 @@ func adjust_physics_quality(elapsed_ms: float) -> void:
 - **物理服务器**: [PhysicsServer3D](https://docs.godotengine.org/en/stable/classes/class_physicsserver3d.html)
 - **刚体参考**: [RigidBody3D](https://docs.godotengine.org/en/stable/classes/class_rigidbody3d.html)
 - **源码位置**: `servers/physics_3d/`（服务器接口层）, `modules/godot_physics_3d/`（实现）
-- **技术博客**: [Godot 4.0 Physics Deep Dive](https://godotengine.org/article/godot-4-0-physics-deep-dive/)
+- **官方博客**: [Physics progress report #1](https://godotengine.org/article/physics-progress-report-1/)
 
 ---
 

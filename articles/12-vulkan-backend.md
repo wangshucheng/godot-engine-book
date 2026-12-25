@@ -1011,7 +1011,7 @@ func _to_stage_data(spirv: Dictionary) -> Array:
 
 - **官方文档**: [渲染器总览（Renderers）](https://docs.godotengine.org/en/stable/tutorials/rendering/renderers.html)
 - **类参考**: [RenderingServer](https://docs.godotengine.org/en/stable/classes/class_renderingserver.html)、[ProjectSettings](https://docs.godotengine.org/en/stable/classes/class_projectsettings.html)
-- **Vulkan 规范**: [Khronos Vulkan Specification](https://www.khronos.org/vulkan/)
+- **Vulkan 规范**: [Khronos Vulkan Specification](https://www.vulkan.org/)
 - **源码位置**: `drivers/vulkan/`、`servers/rendering/rendering_device.h`、`servers/rendering/renderer_rd/`
 
 ---

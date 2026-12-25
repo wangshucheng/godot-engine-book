@@ -867,7 +867,7 @@ func print_system_stats():
 
 - **官方文档**: [Godot Scripting](https://docs.godotengine.org/en/stable/tutorials/scripting/index.html)
 - **源码位置**: `modules/gdscript/`
-- **技术博客**: [Godot GDScript Guide](https://godotengine.org/article/gdscript-guide/)
+- **官方博客**: [Optional typing in GDScript](https://godotengine.org/article/optional-typing-gdscript/)
 
 ---
 

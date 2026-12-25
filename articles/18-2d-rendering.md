@@ -905,7 +905,7 @@ func _report_2d() -> void:
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [2D 精灵动画](https://docs.godotengine.org/en/stable/tutorials/2d/2d_sprite_animation.html)、[使用 TileMap](https://docs.godotengine.org/en/stable/tutorials/2d/using_tilemaps.html)、[CanvasItem 教程](https://docs.godotengine.org/en/stable/tutorials/2d/canvas_item.html)
+- **官方文档**: [2D 精灵动画](https://docs.godotengine.org/en/stable/tutorials/2d/2d_sprite_animation.html)、[使用 TileMap](https://docs.godotengine.org/en/stable/tutorials/2d/using_tilemaps.html)、[2D 自定义绘制（CanvasItem 绘制）](https://docs.godotengine.org/en/stable/tutorials/2d/custom_drawing_in_2d.html)
 - **类参考**: [CanvasItem](https://docs.godotengine.org/en/stable/classes/class_canvasitem.html)、[CanvasItemMaterial](https://docs.godotengine.org/en/stable/classes/class_canvasitemmaterial.html)、[CanvasTexture](https://docs.godotengine.org/en/stable/classes/class_canvastexture.html)、[MultiMeshInstance2D](https://docs.godotengine.org/en/stable/classes/class_multimeshinstance2d.html)、[Light2D](https://docs.godotengine.org/en/stable/classes/class_light2d.html)
 - **源码位置**: `servers/rendering/renderer_canvas_cull.cpp`、`servers/rendering/renderer_canvas_cull.h`、`servers/rendering/renderer_canvas_render.h`、`servers/rendering/renderer_rd/renderer_canvas_render_rd.cpp`、`scene/main/canvas_item.cpp`、`scene/resources/canvas_item_material.cpp`
 

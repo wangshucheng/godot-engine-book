@@ -1484,7 +1484,7 @@ func _save_user_data(data: Dictionary) -> void:
 ## 🔗 延伸阅读
 
 - **官方文档 · 工具模式**: <https://docs.godotengine.org/en/stable/tutorials/plugins/running_code_in_the_editor.html>
-- **官方文档 · 编辑器脚本**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/scripting_the_editor.html>
+- **官方文档 · 在编辑器中运行代码（EditorScript）**: <https://docs.godotengine.org/en/stable/tutorials/plugins/running_code_in_the_editor.html>
 - **官方文档 · 插件总览**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/index.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorplugin.html>（`get_undo_redo()`）
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorundoredomanager.html>

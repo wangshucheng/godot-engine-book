@@ -1491,7 +1491,7 @@ func print_stats():
   - `modules/enet/enet_multiplayer_peer.h`、`modules/enet/enet_connection.h` —— ENet 传输层
   - `modules/websocket/websocket_peer.h`、`modules/websocket/websocket_multiplayer_peer.h` —— WebSocket 传输层
   - `core/io/packet_peer.h`、`core/io/http_client.h` —— 传输原语
-- **技术博客**: [Godot Networking Guide](https://godotengine.org/article/networking-guide/)
+- **官方博客**: [Multiplayer in Godot 4.0: Scene Replication](https://godotengine.org/article/multiplayer-in-godot-4-0-scene-replication/)
 
 ---
 

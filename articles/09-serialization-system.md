@@ -598,7 +598,7 @@ func validate() -> bool:
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [保存与加载资源](https://docs.godotengine.org/en/stable/tutorials/io/saving_and_loading_resources.html)、[自定义资源格式](https://docs.godotengine.org/en/stable/tutorials/io/custom_resource_formats.html)
+- **官方文档**: [运行时文件加载与保存](https://docs.godotengine.org/en/stable/tutorials/io/runtime_file_loading_and_saving.html)、[自定义资源格式加载器](https://docs.godotengine.org/en/stable/engine_details/engine_api/custom_resource_format_loaders.html)
 - **类参考**: [ResourceSaver](https://docs.godotengine.org/en/stable/classes/class_resourcesaver.html)、[ResourceLoader](https://docs.godotengine.org/en/stable/classes/class_resourceloader.html)、[ResourceFormatLoader](https://docs.godotengine.org/en/stable/classes/class_resourceformatloader.html)
 - **源码位置**: `core/io/resource_saver.cpp`、`core/io/resource_loader.cpp`
 

@@ -954,8 +954,8 @@ func get_dock_icon() -> Texture2D:
 
 - **官方文档 · 检查器插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/inspector_plugins.html>
 - **官方文档 · 导入插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/import_plugins.html>
-- **官方文档 · 导出插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/export_plugins.html>
-- **官方文档 · 自定义节点类型**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/custom_nodes.html>
+- **官方类参考 · EditorExportPlugin**: <https://docs.godotengine.org/en/stable/classes/class_editorexportplugin.html>
+- **官方文档 · 自定义节点类型**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/making_plugins.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorplugin.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorinterface.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_object.html>（自定义属性）

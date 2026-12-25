@@ -746,7 +746,7 @@ func plugin_compatibility():
 ├─────────────────────────────────────────────────────────────┤
 │                                                             │
 │  1. GodotTutorialSeries                                     │
-│     - URL: https://github.com/godotengine/godot-tutorials  │
+│     - URL: https://github.com/godotengine/godot-demo-projects  │
 │     - 描述: 官方教程系列                                     │
 │                                                             │
 │  2. GodotLearn                                              │

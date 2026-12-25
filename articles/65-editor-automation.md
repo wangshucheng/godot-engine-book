@@ -1084,7 +1084,7 @@ godot --headless --path . --script res://addons/my_plugin/tests/test_rules.gd
 ## 🔗 延伸阅读
 
 - **官方文档 · 命令行**: <https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html>
-- **官方文档 · 编辑器脚本**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/scripting_the_editor.html>
+- **官方文档 · 在编辑器中运行代码（EditorScript）**: <https://docs.godotengine.org/en/stable/tutorials/plugins/running_code_in_the_editor.html>
 - **官方文档 · 导出项目**: <https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_dedicated_servers.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorscript.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_os.html>（`OS.execute()`）

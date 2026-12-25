@@ -308,7 +308,7 @@ grep -r "动画混合" .
 
 - **Godot 官网**: <https://godotengine.org/>
 - **Godot 文档**: <https://docs.godotengine.org/>
-- **Godot 中文社区**: <https://godotengine.top/>
+- **Godot 中文文档**: <https://docs.godotengine.org/zh-cn/stable/>
 - **GitHub**: <https://github.com/godotengine/godot>
 
 ***

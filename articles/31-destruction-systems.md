@@ -1200,9 +1200,9 @@ func _process(delta):
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [Godot Destruction Systems](https://docs.godotengine.org/en/stable/tutorials/physics/destruction_systems.html)
+- **官方文档**: [刚体物理教程（破坏效果的物理基础）](https://docs.godotengine.org/en/stable/tutorials/physics/rigid_body.html)
 - **源码位置**: `modules/godot_physics_3d/`
-- **技术博客**: [Godot Destruction Implementation](https://godotengine.org/article/destruction-implementation/)
+- **类参考**: [RigidBody3D 类参考](https://docs.godotengine.org/en/stable/classes/class_rigidbody3d.html)
 
 ---
 

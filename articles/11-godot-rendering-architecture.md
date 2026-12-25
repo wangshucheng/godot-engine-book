@@ -1065,9 +1065,9 @@ func warn_unsupported_features() -> void:
 
 - **官方文档**: [渲染器总览（Renderers）](https://docs.godotengine.org/en/stable/tutorials/rendering/renderers.html)
 - **类参考**: [RenderingServer](https://docs.godotengine.org/en/stable/classes/class_renderingserver.html)、[RenderingDevice](https://docs.godotengine.org/en/stable/classes/class_renderingdevice.html)、[Environment](https://docs.godotengine.org/en/stable/classes/class_environment.html)、[ProjectSettings](https://docs.godotengine.org/en/stable/classes/class_projectsettings.html)
-- **Vulkan 规范**: [Khronos Vulkan Specification](https://www.khronos.org/vulkan/)
+- **Vulkan 规范**: [Khronos Vulkan Specification](https://www.vulkan.org/)
 - **源码位置**: `servers/rendering/`、`servers/rendering/renderer_rd/`、`servers/rendering/renderer_rd/cluster_builder_rd.h`（簇构建）、`drivers/gles3/`（Compatibility 通路）
-- **技术博客**: [Godot 4.0 Rendering Deep Dive](https://godotengine.org/article/godot-4-0-rendering-deep-dive/)
+- **官方博客**: [Optimizing CPU-side Rendering Code](https://godotengine.org/article/rendering-cpu-optimizations/)
 
 ---
 
