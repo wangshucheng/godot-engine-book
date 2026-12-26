@@ -444,5 +444,5 @@ func get_plugin_version(plugin_dir_name: String) -> String:
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,300 字（不含代码块）*  
+*字数：约 1,400 字（不含代码块）*  
 *状态：✅ 完成*

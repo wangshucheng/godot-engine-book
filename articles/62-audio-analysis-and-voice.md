@@ -643,5 +643,5 @@ func stop_and_save(path: String = "user://recording.wav") -> String:
 ---
 
 *写作时间：2026-03-21*  
-*字数：约 900 字（不含代码块）*  
+*字数：约 1,000 字（不含代码块）*  
 *状态：✅ 完成*

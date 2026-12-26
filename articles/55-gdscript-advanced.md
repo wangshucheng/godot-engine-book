@@ -312,6 +312,16 @@ class_name FactoryPattern
 
 extends Node
 
+# 三种具体敌人类型
+class BasicEnemy:
+    extends Node
+
+class AdvancedEnemy:
+    extends Node
+
+class BossEnemy:
+    extends Node
+
 # 简单工厂
 static func create_enemy(type: String) -> Node:
     var enemy: Node
@@ -350,13 +360,20 @@ func create_potion() -> Object:
     potion.name = "Potion"
     return potion
 
-# 抽象工厂
-interface ItemFactory:
-    func create_weapon() -> Object
-    func create_armor() -> Object
+# 抽象工厂（GDScript 4.x 没有 interface 关键字，用基类方法约定接口）
+class ItemFactory:
+    extends RefCounted
+
+    func create_weapon() -> Object:
+        push_error("子类必须实现 create_weapon()")
+        return null
+
+    func create_armor() -> Object:
+        push_error("子类必须实现 create_armor()")
+        return null
 
 class BasicItemFactory:
-    extends RefCounted
+    extends ItemFactory
     
     func create_weapon() -> Object:
         var weapon = Node.new()
@@ -369,7 +386,7 @@ class BasicItemFactory:
         return armor
 
 class AdvancedItemFactory:
-    extends RefCounted
+    extends ItemFactory
     
     func create_weapon() -> Object:
         var weapon = Node.new()

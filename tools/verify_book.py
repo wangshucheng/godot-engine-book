@@ -7,11 +7,15 @@
     python tools/verify_book.py --rules api    # 只跑 API 存在性
     python tools/verify_book.py --selftest     # 跑判据自检（阳性对照）
     python tools/verify_book.py --report out.txt
+    python tools/verify_book.py --update-stats   # 显式把实测统计写回门面文件（默认门禁只读）
 
 规则组:
-    structure  围栏闭合 / 表格列数 / 内部链接 / LF 行尾 / 篇末四件套
+    structure  围栏闭合 / 表格列数 / git 跟踪内部链接 / LF 行尾 / H1 与标题层级 /
+               篇首前置元信息 / prev-next 与 _sidebar 顺序一致 / 篇末小节
+    syntax     GDScript 解析期错误（脚本级 extends、class_name 数量、同作用域 func 重名、
+               成员遮蔽、括号配对、缩进混用、非法换行续行、非 Node 基类用 self 节点 API）
     api        代码块与正文里的 Godot API 是否真实存在（比对基线版本的官方类参考）
-    stats      README / 封面的统计读数是否与书稿实测一致
+    stats      README / 封面 / 68 / 自报字数尾注的统计读数是否与书稿实测一致
     perf       性能数字是否带测试条件或「示意数据」标注
 
 退出码: 0 = 全通过；1 = 有 error 级问题；2 = 门禁自身出错。
@@ -22,8 +26,11 @@ import argparse
 import io
 import json
 import os
+import posixpath
 import re
+import subprocess
 import sys
+import urllib.parse
 from dataclasses import dataclass, field
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -566,98 +573,286 @@ def build_scope(code_blocks) -> Scope:
 # --------------------------------------------------------------------------- #
 # 规则一：结构
 # --------------------------------------------------------------------------- #
-def check_local_links(book: Book, filename: str, text: str, base_dir: str = ""):
-    """校验一个文件里的内部链接目标是否存在（外部 http(s) 链接跳过）。
+def git_tracked_files():
+    """返回 git 跟踪文件的仓库相对 POSIX 路径集合；git 不可用时返回 None。"""
+    try:
+        p = subprocess.run(
+            ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, timeout=30
+        )
+        if p.returncode != 0:
+            return None
+        out = set()
+        for part in p.stdout.split(b"\0"):
+            if part:
+                out.add(part.decode("utf-8").replace("\\", "/"))
+        return out
+    except Exception:
+        return None
 
-    注意：必须先去掉代码围栏再扫链接——否则 GDScript 的数组类型转换
-    `float[MAX_STEPS](0.125)` 会被当成 markdown 链接 `[MAX_STEPS](0.125)`。
+
+MD_LINK_RE = re.compile(
+    r"\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+['\"][^'\"]*['\"])?\s*\)"
+)
+AUTOLINK_RE = re.compile(
+    r"<([A-Za-z0-9_./-]+\.(?:md|markdown|html|png|jpg|jpeg|svg|gif|webp)(?:#[^<>\s]*)?)>",
+    re.I,
+)
+
+
+def _resolve_local_target(rel_base: str, target: str):
+    """把链接目标解析成仓库相对 POSIX 路径；外部链接或纯锚点返回 None。"""
+    target = target.strip()
+    if target.startswith(("http://", "https://", "#", "mailto:", "tel:", "data:", "//")):
+        return None
+    path = urllib.parse.unquote(target.split("#")[0].split("?")[0]).strip()
+    if not path:
+        return None
+    if path.startswith("/"):
+        rel_t = posixpath.normpath(path.lstrip("/"))
+    else:
+        rel_dir = posixpath.dirname(rel_base)
+        rel_t = posixpath.normpath(posixpath.join(rel_dir, path)) if rel_dir else posixpath.normpath(path)
+    if rel_t.startswith("../"):
+        return rel_t
+    return rel_t
+
+
+def check_local_links(book: Book, filename: str, text: str, base_dir: str = "", tracked=None):
+    """校验内部链接目标是否存在于受控文件集合（默认 git ls-files）中。
+
+    先去掉代码围栏与行内代码，避免 GDScript 数组转换或示例 Markdown 被当成链接。
+    `filename` 应为仓库相对路径（或配合 `base_dir`），如 `articles/01-xxx.md`。
     """
-    rel_base = os.path.join(base_dir, filename) if base_dir else filename
-    prose = strip_fenced(text)
-    for m in LINK_RE.finditer(prose):
-        target = m.group(1)
-        if target.startswith(("http://", "https://", "#", "mailto:", "tel:")):
+    if base_dir:
+        rel_base = posixpath.normpath(base_dir.rstrip("/") + "/" + filename)
+    else:
+        rel_base = filename.replace("\\", "/")
+    if tracked is None:
+        tracked = git_tracked_files()
+    dirs = set()
+    if tracked is not None:
+        for f in tracked:
+            d = posixpath.dirname(f)
+            while d:
+                dirs.add(d)
+                d = posixpath.dirname(d)
+
+    prose = re.sub(r"`[^`\n]*`", "", strip_fenced(text))
+    matches = []
+    md_spans = []
+    for m in MD_LINK_RE.finditer(prose):
+        target = m.group(1) if m.group(1) is not None else m.group(2)
+        matches.append((m.start(), target))
+        md_spans.append((m.start(), m.end()))
+    for m in AUTOLINK_RE.finditer(prose):
+        if any(s <= m.start() and m.end() <= e for s, e in md_spans):
             continue
-        path = target.split("#")[0].split("?")[0]
-        if not path:
+        matches.append((m.start(), m.group(1)))
+    matches.sort(key=lambda x: x[0])
+
+    for pos, target in matches:
+        if not target:
             continue
-        if path.startswith("/"):
-            resolved = os.path.join(ROOT, path.lstrip("/").replace("/", os.sep))
+        rel_t = _resolve_local_target(rel_base, target)
+        if rel_t is None:
+            continue
+        if tracked is not None:
+            key = rel_t.rstrip("/")
+            ok = rel_t in tracked or key in dirs or rel_t == "."
         else:
-            resolved = os.path.normpath(
-                os.path.join(os.path.dirname(os.path.join(ROOT, rel_base)),
-                             path.replace("/", os.sep)))
-        if not os.path.exists(resolved):
-            line_no = prose[: m.start()].count("\n") + 1
+            ok = os.path.exists(os.path.join(ROOT, rel_t.replace("/", os.sep)))
+        if not ok:
+            line_no = prose[:pos].count("\n") + 1
             book.add("structure", "error", filename, line_no,
-                     f"内部链接目标不存在：{target}")
+                     f"内部链接目标不存在或未纳入 git 跟踪：{target}")
+
+
+def parse_sidebar(sidebar_text: str):
+    """解析 _sidebar.md，返回 (有序文章文件名列表, [(组标题, [文件名...])...])。"""
+    files = []
+    groups = []
+    for ln in sidebar_text.split("\n"):
+        mg = re.match(r"^\s*\*\s+\*\*([^*]+)\*\*\s*$", ln)
+        if mg:
+            groups.append((mg.group(1).strip(), []))
+            continue
+        ml = re.search(r"\]\(\s*(?:/)?(articles/[^)\s#]+)", ln)
+        if ml:
+            fn = ml.group(1).split("/")[-1]
+            files.append(fn)
+            if groups:
+                groups[-1][1].append(fn)
+    return files, groups
+
+
+def _table_pipe_count(s: str) -> int:
+    """统计表格行分隔竖线：忽略行内代码 `` `a|b` `` 与反斜杠转义 `\\|` 内的竖线。"""
+    s2 = re.sub(r"`[^`]*`", lambda m: " " * len(m.group(0)), s)
+    s2 = re.sub(r"\\\|", "  ", s2)
+    return s2.count("|")
+
+
+def check_table_columns(book: Book, name: str, text: str):
+    lines = strip_fenced(text).split("\n")
+    block = []
+    for idx, ln in enumerate(lines, 1):
+        s = ln.strip()
+        if s.startswith("|") and s.endswith("|") and _table_pipe_count(s) >= 2:
+            block.append((idx, _table_pipe_count(s)))
+        else:
+            if len(block) >= 2:
+                counts = {c for _, c in block}
+                if len(counts) > 1:
+                    bad = [i for i, c in block if c != block[0][1]]
+                    book.add("structure", "error", name, bad[0],
+                             f"表格列数不一致：期望 {block[0][1] - 1} 列，"
+                             f"第 {bad[0]} 行起有 {len(bad)} 行列数不同")
+            block = []
+    if len(block) >= 2:
+        counts = {c for _, c in block}
+        if len(counts) > 1:
+            bad = [i for i, c in block if c != block[0][1]]
+            book.add("structure", "error", name, bad[0],
+                     f"表格列数不一致：期望 {block[0][1] - 1} 列，"
+                     f"第 {bad[0]} 行起有 {len(bad)} 行列数不同")
+
+
+def check_article_h1_headings(book: Book, name: str, text: str):
+    prose_lines = strip_fenced(text).split("\n")
+    h1s = [(i, l) for i, l in enumerate(prose_lines, 1) if re.match(r"^#\s+\S", l)]
+    if len(h1s) != 1:
+        line0 = h1s[0][0] if h1s else 1
+        book.add("structure", "error", name, line0,
+                 f"一级标题（H1）应恰好 1 个，实际 {len(h1s)} 个")
+    if h1s:
+        ln_no, h1 = h1s[0]
+        mnum = re.match(r"^(\d+)-", name)
+        if mnum:
+            mh = re.match(r"^# 第 (\d+) 篇：\S", h1)
+            if not mh:
+                book.add("structure", "error", name, ln_no,
+                         f"编号文章 H1 应为「# 第 N 篇：标题」，实际为：{h1[:40]}")
+            elif int(mh.group(1)) != int(mnum.group(1)):
+                book.add("structure", "error", name, ln_no,
+                         f"H1 篇号 {mh.group(1)} 与文件名编号 {mnum.group(1)} 不一致")
+        elif name.startswith("appendix-"):
+            if not re.match(r"^# 附录 [A-D](?:[：\s]|$)", h1):
+                book.add("structure", "error", name, ln_no,
+                         f"附录 H1 应为「# 附录 X：标题」，实际为：{h1[:40]}")
+
+    prev_lvl = 0
+    for i, l in enumerate(prose_lines, 1):
+        m = re.match(r"^(#{1,6})\s+\S", l)
+        if m:
+            lvl = len(m.group(1))
+            if prev_lvl and lvl > prev_lvl + 1:
+                book.add("structure", "error", name, i,
+                         f"标题层级跳级：H{prev_lvl} 直接跳到 H{lvl}")
+            prev_lvl = lvl
+
+
+def check_front_matter(book: Book, name: str, text: str):
+    if name.startswith("appendix-"):
+        return
+    head = "\n".join(strip_fenced(text).split("\n")[:40])
+    if "本章导读" not in head:
+        book.add("structure", "error", name, 1, "篇首 40 行内缺少「本章导读」")
+    if "本卷定位" not in head:
+        book.add("structure", "error", name, 1, "篇首 40 行内缺少「本卷定位」")
+    m_pre = re.search(r"\*\*前置知识\*\*[ \t]*[:：][ \t]*([^\n]*)", head)
+    if not m_pre or not m_pre.group(1).strip(" >*\t"):
+        book.add("structure", "error", name, 1, "篇首缺少「前置知识」或内容为空")
+    m_diff = re.search(r"\*\*难度(?:等级)?\*\*[ \t]*[:：][ \t]*([^\n]*)", head)
+    if not m_diff or not m_diff.group(1).strip(" >*\t"):
+        book.add("structure", "error", name, 1, "篇首缺少「难度」或内容为空")
+
+
+def _extract_nav_url(text: str, label: str) -> list:
+    urls = []
+    pat = re.compile(
+        r"\*\*" + re.escape(label) + r"\*\*\s*[:：]\s*\[[^\]]*\]\(\s*(?:<([^>]+)>|([^)\s]+))"
+    )
+    for m in pat.finditer(text):
+        urls.append(m.group(1) if m.group(1) is not None else m.group(2))
+    return urls
+
+
+def check_prev_next(book: Book, name: str, text: str, sidebar_files: list):
+    if name not in sidebar_files or not sidebar_files:
+        return
+    pos = sidebar_files.index(name)
+    exp_prev = sidebar_files[pos - 1] if pos > 0 else None
+    exp_next = sidebar_files[pos + 1] if pos + 1 < len(sidebar_files) else None
+
+    for label, exp in (("上一篇", exp_prev), ("下一篇", exp_next)):
+        raw_cnt = len(re.findall(r"\*\*" + label + r"\*\*", text))
+        exp_cnt = 1 if exp else 0
+        if raw_cnt != exp_cnt:
+            book.add("structure", "error", name, 1,
+                     f"「{label}」导航标记应出现 {exp_cnt} 次，实际 {raw_cnt} 次")
+        urls = _extract_nav_url(text, label)
+        if exp:
+            exp_rel = "articles/" + exp
+            got_rel = _resolve_local_target("articles/" + name, urls[0]) if len(urls) == 1 else None
+            if got_rel != exp_rel:
+                book.add("structure", "error", name, 1,
+                         f"「{label}」链接目标与 _sidebar 阅读顺序不一致：期望 {exp}，实际 {urls}")
+
+
+def check_tail_sections(book: Book, name: str, text: str):
+    if name.startswith("appendix-"):
+        return
+    tail = "\n".join(strip_fenced(text).split("\n")[-300:])
+    if not re.search(r"^#{2,4}\s+.*延伸阅读", tail, re.M):
+        book.add("structure", "error", name, 1, "篇末缺少「延伸阅读」小节标题")
+    if "Godot 版本" not in tail:
+        book.add("structure", "error", name, 1, "篇末缺少「Godot 版本」尾注")
+
+
+ROOT_LINK_FILES = ("README.md", "_cover.md", "_sidebar.md", "CONTRIBUTING.md", "index.html")
 
 
 def rule_structure(book: Book, articles):
-    # 根目录文件（README / 封面 / 首页）的内部链接也要校验——
-    # 它们同样会发布出去，死链不会被「文章级」检查发现。
-    for root_file in ("README.md", "_cover.md", "_sidebar.md", "CONTRIBUTING.md", "index.html"):
-        path = os.path.join(ROOT, root_file)
-        if not os.path.exists(path):
-            continue
-        text = io.open(path, encoding="utf-8", newline="").read()
-        check_local_links(book, root_file, text)
-
-    def check_lf_endings(rel_name, content):
-        cr_count = content.count("\r")
-        if cr_count:
-            book.add("structure", "error", rel_name, 1,
-                     f"文件含 {cr_count} 处 CR 行尾字符（项目由 .gitattributes eol=lf 统一要求 LF 行尾）")
-
-    for root_file in ("README.md", "_cover.md", "_sidebar.md", "CONTRIBUTING.md", "index.html"):
+    tracked = git_tracked_files()
+    for root_file in ROOT_LINK_FILES:
         path = os.path.join(ROOT, root_file)
         if os.path.exists(path):
-            check_lf_endings(root_file, io.open(path, encoding="utf-8", newline="").read())
+            content = io.open(path, encoding="utf-8", newline="").read()
+            check_local_links(book, root_file, content, tracked=tracked)
+            cr_count = content.count("\r")
+            if cr_count:
+                book.add("structure", "error", root_file, 1,
+                         f"文件含 {cr_count} 处 CR 行尾字符（项目由 .gitattributes eol=lf 统一要求 LF 行尾）")
+
+    sb_files, _ = parse_sidebar(io.open(os.path.join(ROOT, "_sidebar.md"), encoding="utf-8").read()) \
+        if os.path.exists(os.path.join(ROOT, "_sidebar.md")) else ([], [])
+    art_names = [n for n, _ in articles]
+    if sb_files and (len(sb_files) != len(set(sb_files)) or set(sb_files) != set(art_names)):
+        book.add("structure", "error", "_sidebar.md", 1,
+                 "_sidebar.md 收录的文章文件集合与实际 articles/ 文件不一致或有重复")
 
     for name, text in articles:
-        # 1) 围栏闭合：所有 ``` 标记的总数必须是偶数，且逐行走一遍确认能配平
         markers = len(re.findall(r"^```", text, re.M))
         if markers % 2:
             book.add("structure", "error", name, 1,
                      f"代码围栏不闭合：` ``` ` 标记 {markers} 个（奇数）")
         else:
             inside = False
-            for idx, ln in enumerate(text.split("\n"), 1):
+            for ln in text.split("\n"):
                 if re.match(r"^```", ln.rstrip("\r")):
                     inside = not inside
             if inside:
                 book.add("structure", "error", name, 1,
                          "代码围栏不闭合：存在未闭合的 ``` 起始标记")
-        # 表格列数一致
-        lines = text.split("\n")
-        block = []
-        for idx, ln in enumerate(lines, 1):
-            s = ln.strip()
-            if s.startswith("|") and s.endswith("|") and s.count("|") >= 2:
-                block.append((idx, s.count("|")))
-            else:
-                if len(block) >= 2:
-                    counts = {c for _, c in block}
-                    if len(counts) > 1:
-                        bad = [i for i, c in block if c != block[0][1]]
-                        book.add("structure", "error", name, bad[0],
-                                 f"表格列数不一致：期望 {block[0][1]-1} 列，"
-                                 f"第 {bad[0]} 行起有 {len(bad)} 行列数不同")
-                block = []
-        # 内部链接
-        check_local_links(book, name, text)
-        check_lf_endings(name, text)
-        # 篇末四件套（取最后 300 行；附录本来就以清单结尾，不要求篇末导航）
-        if not name.startswith("appendix-"):
-            tail = "\n".join(text.split("\n")[-300:])
-            for req in ("延伸阅读", "上一篇", "下一篇"):
-                # 第 01 篇是第一篇，没有「上一篇」是正常的
-                if req == "上一篇" and name.startswith("01-"):
-                    continue
-                if req not in tail:
-                    book.add("structure", "error", name, 1, f"篇末缺少「{req}」块")
-            if "Godot 版本" not in tail:
-                book.add("structure", "error", name, 1, "篇末缺少「Godot 版本」尾注")
+        check_table_columns(book, name, text)
+        check_local_links(book, "articles/" + name, text, tracked=tracked)
+        if text.count("\r"):
+            book.add("structure", "error", name, 1,
+                     f"文件含 {text.count(chr(13))} 处 CR 行尾字符（统一要求 LF 行尾）")
+        check_article_h1_headings(book, name, text)
+        check_front_matter(book, name, text)
+        check_prev_next(book, name, text, sb_files)
+        check_tail_sections(book, name, text)
 
 
 # --------------------------------------------------------------------------- #
@@ -1340,153 +1535,229 @@ def _strip_blanks(code: str):
     return out
 
 
+def check_syntax_block(book: Book, name: str, code: str, start: int, index: ApiIndex):
+    clean = strip_code(code)
+    orig_lines = code.split("\n")
+    lines = clean.split("\n")
+    base = start + 1
+
+    stmts = []
+    for i, raw in enumerate(lines, 1):
+        if not raw.strip():
+            continue
+        indent = len(raw) - len(raw.lstrip(" \t"))
+        stmts.append((i, indent, raw.strip()))
+
+    ext = [(i, l) for i, ind, l in stmts if ind == 0 and re.match(r"^extends\s+\w", l)]
+    if len(ext) > 1:
+        book.add("syntax", "error", name, base + ext[1][0] - 1,
+                 f"同一代码块出现 {len(ext)} 条脚本级 extends（脚本级 extends 只能有一条；内层类 extends 须缩进）")
+    script_ext_cls = None
+    if ext:
+        ext_idx, ext_line = ext[0]
+        m_e = re.match(r"^extends\s+(\w+)", ext_line)
+        script_ext_cls = m_e.group(1) if m_e else None
+        for i, ind, l in stmts:
+            if i >= ext_idx:
+                break
+            if l.startswith("class_name "):
+                continue
+            if l.startswith("@"):
+                rest_ann = re.sub(r"^@\w+(?:\s*\([^)]*\))?\s*", "", l, count=1)
+                if not rest_ann.strip():
+                    continue
+            book.add("syntax", "error", name, base + i - 1,
+                     f"脚本级 extends 之前不能出现语句（{l[:40]}）；extends 必须在 class_name 之后、其它语句之前")
+            break
+
+    cns = [(i, l) for i, ind, l in stmts if ind == 0 and re.match(r"^class_name\s+\w+", l)]
+    if len(cns) > 1:
+        book.add("syntax", "error", name, base + cns[1][0] - 1,
+                 f"同一围栏出现 {len(cns)} 个顶层 class_name（每个脚本文件只能有一个 class_name）")
+
+    re_class = re.compile(r"^class\s+([A-Za-z_]\w*)\s*(?:extends\s+(\w+))?\s*:\s*$")
+    re_func = re.compile(r"^(?:@\w+(?:\s*\([^)]*\))?\s*)*(?:static\s+)?func\s+([A-Za-z_]\w*)\s*\(")
+    re_var = re.compile(r"^(?:@\w+(?:\s*\([^)]*\))?\s*)*var\s+([A-Za-z_]\w*)")
+
+    # 预计算内层 class 的基类（支持 class X extends Y: 与 class X:\n extends Y 两种写法）
+    class_base_by_line = {}
+    for i, ind, l in stmts:
+        mc = re_class.match(l)
+        if mc:
+            cb = mc.group(2)
+            if not cb:
+                for j in range(i, len(lines)):
+                    if not lines[j].strip():
+                        continue
+                    ind_j = len(lines[j]) - len(lines[j].lstrip(" \t"))
+                    if ind_j <= ind:
+                        break
+                    me2 = re.match(r"^extends\s+(\w+)", lines[j].strip())
+                    if me2:
+                        cb = me2.group(1)
+                    break
+            class_base_by_line[i] = cb or "RefCounted"
+
+    # ① 同作用域 func 重名（所有围栏按缩进作用域检查；根作用域与每个内层类独立）
+    stack = [(-1, "root", {})]
+    for i, ind, l in stmts:
+        while len(stack) > 1 and ind <= stack[-1][0]:
+            stack.pop()
+        mc = re_class.match(l)
+        mf = re_func.match(l)
+        if mc:
+            stack.append((ind, "class", {}))
+        elif mf:
+            fn = mf.group(1)
+            cur_funcs = stack[-1][2]
+            if fn in cur_funcs:
+                book.add("syntax", "error", name, base + i - 1,
+                         f"函数 `{fn}` 在同一作用域内重复定义（首次在第 {base + cur_funcs[fn] - 1} 行）")
+            else:
+                cur_funcs[fn] = i
+            stack.append((ind, "func", {}))
+        elif l.endswith(":"):
+            stack.append((ind, "block", {}))
+
+    # ② 成员遮蔽父类属性（支持带参数/空格的 @export 注解与多行内层 extends）+ 记录每行所属类基类
+    root_base = script_ext_cls if script_ext_cls else ("RefCounted" if cns else None)
+    mstack = [(-1, "class", root_base)]
+    line_enclosing_base = {}
+    for i, ind, l in stmts:
+        while len(mstack) > 1 and ind <= mstack[-1][0]:
+            mstack.pop()
+        mc = re_class.match(l)
+        mf = re_func.match(l)
+        mv = re_var.match(l)
+        if mc:
+            mstack.append((ind, "class", class_base_by_line.get(i, "RefCounted")))
+        elif mf:
+            mstack.append((ind, "block", None))
+        elif mv:
+            if mstack[-1][1] == "class":
+                base_cls = mstack[-1][2]
+                vname = mv.group(1)
+                if base_cls and index.has_class(base_cls):
+                    parent_props = index.property_types(base_cls)
+                    if vname in parent_props:
+                        book.add("syntax", "error", name, base + i - 1,
+                                 f"`var {vname}` 遮蔽了父类 {base_cls} 的同名属性"
+                                 f"（声明类型 {parent_props[vname]}）——"
+                                 f"脚本会报 \"Member {vname} already exists in parent class\" 而加载失败")
+        elif l.endswith(":"):
+            mstack.append((ind, "block", None))
+
+        enclosing = None
+        for entry in reversed(mstack):
+            if entry[1] == "class":
+                enclosing = entry[2]
+                break
+        line_enclosing_base[i] = enclosing
+
+    # ③ 非 Node 基类脚本里使用 self 的 get_tree/get_node/$（Node 专属方法，解析期报错）
+    def _is_nonnode_builtin(cls_name):
+        if not cls_name:
+            return False
+        if index.has_class(cls_name):
+            return "Node" not in index.chain(cls_name)
+        return False
+
+    for i, raw in enumerate(lines, 1):
+        if not raw.strip():
+            continue
+        s_raw = raw.strip()
+        bcls = line_enclosing_base.get(i)
+        if _is_nonnode_builtin(bcls):
+            if (re.search(r"(?<![\w.])get_tree\s*\(", s_raw)
+                    or re.search(r"(?<![\w.])get_node\s*\(", s_raw)
+                    or re.search(r"(?<![\w.])\$[A-Za-z_\"/]", s_raw)):
+                book.add("syntax", "error", name, base + i - 1,
+                         f"非 Node 基类（{bcls}）脚本内直接调用 get_tree()/get_node()/$：{s_raw[:40]}")
+                break
+
+    # ④ 括号配对与同一行缩进 tab/空格混用
+    depth = {"(": 0, "[": 0, "{": 0}
+    pairs = {")": "(", "]": "[", "}": "{"}
+    for i, (raw_orig, raw_clean) in enumerate(zip(orig_lines, lines), 1):
+        for ch in raw_clean:
+            if ch in depth:
+                depth[ch] += 1
+            elif ch in pairs:
+                depth[pairs[ch]] -= 1
+                if depth[pairs[ch]] < 0:
+                    book.add("syntax", "error", name, base + i - 1,
+                             f"括号不配对：多余的 `{ch}`")
+                    depth[pairs[ch]] = 0
+        ind_str = raw_orig[: len(raw_orig) - len(raw_orig.lstrip(" \t"))]
+        if "\t" in ind_str and " " in ind_str:
+            book.add("syntax", "error", name, base + i - 1,
+                     "缩进里 tab 与空格混用（GDScript 只认一种）")
+    for ch, n in depth.items():
+        if n > 0:
+            book.add("syntax", "error", name, base,
+                     f"括号不配对：`{ch}` 多出 {n} 个")
+
+    # ⑤ 续行错误：括号外以二元运算符结尾换行（无 \ 续行）、括号外以 .method 开头换行
+    bdepth = 0
+    ml_delim = None
+    op_end_re = re.compile(r"([-+*/%]|==|!=|<=|>=|<<|>>|\band\b|\bor\b)$")
+    for i, (orig, cl) in enumerate(zip(orig_lines, lines), 1):
+        in_ml_start = ml_delim is not None
+        if ml_delim is not None:
+            if ml_delim in orig and orig.count(ml_delim) % 2 == 1:
+                ml_delim = None
+        elif ('"""' in orig and orig.count('"""') % 2 == 1) or ("'''" in orig and orig.count("'''") % 2 == 1):
+            ml_delim = '"""' if orig.count('"""') % 2 == 1 else "'''"
+
+        s_orig = strip_comment(orig).rstrip()
+        st = s_orig.strip()
+        start_depth = bdepth
+        bdepth += sum(cl.count(c) for c in "([{") - sum(cl.count(c) for c in ")]}")
+        end_depth = bdepth
+        if bdepth < 0:
+            bdepth = 0
+
+        has_triple = ('"""' in orig) or ("'''" in orig)
+        if not in_ml_start and not has_triple and start_depth == 0 and end_depth == 0 and st:
+            if op_end_re.search(s_orig) and not s_orig.endswith("\\"):
+                book.add("syntax", "error", name, base + i - 1,
+                         f"括号外以二元运算符结尾换行（GDScript 需用括号包裹表达式或行尾加 \\ 续行）：{st[-30:]}")
+            if re.match(r"^\.\w", st):
+                book.add("syntax", "error", name, base + i - 1,
+                         f"括号外以 . 开头换行做链式调用（GDScript 解析错误，请放在同一行或括号内）：{st[:30]}")
+
+
 def rule_syntax(book: Book, articles, index):
     """抓 GDScript 常见的**解析期**错误（脚本根本加载不了的那一类）。
 
-    覆盖：
-      ① 脚本级 extends 不是第一条语句 / 出现多次
-      ② 同一段完整脚本里 func 重名（只在「自称是完整脚本」时才报）
-      ③ 子类成员遮蔽父类属性（脚本会报 "Member xxx already exists in parent class"）
-      ④ 括号 / 方括号 / 花括号不配对
-      ⑤ 同一行缩进里 tab 与空格混用（GDScript 只认一种）
+    覆盖（全部 error 级）：
+      ① 脚本级 extends 多于一条、不在 class_name/注解之后的首位；
+         同一围栏出现多个顶层 class_name
+      ② 同一作用域内 func 重名（按缩进作用域区分根脚本与各个内层类）
+      ③ 类成员 var 遮蔽父类属性（含 @export_range(...) 等带参/带空格注解与多行内层 extends）
+      ④ 括号不配对；同一行缩进 tab 与空格混用
+      ⑤ 括号外尾随二元运算符换行、括号外行首 `.method` 链式换行；
+         已知非 Node 基类脚本内直接用 self 的 get_tree()/get_node()/$
 
-    注意：书里的代码块多数是**教学片段**，所以判定必须按「列」区分作用域——
-    缩进的 `extends` 属于内层类，不算脚本级 extends；没有脚本级 extends 的块
-    视作片段，不做重复函数这类「整脚本级」判定。
+    无 `class_name` 也无 `extends` 的教学片段默认不强制脚本级类声明约束（如 `$`/`get_tree`），
+    但仍检查其作用域内的 func 重名、括号配对与非法换行。
     """
     for name, text in articles:
-        file_funcs = {}
         for lang, code, start in split_blocks(text):
-            if lang != "gdscript":
-                continue
-            # 先把注释与字符串（含三引号多行串）内容清空，再做语法判定
-            code_nostr = strip_code(code)
-            raw_lines = code_nostr.split("\n")
-            base = start + 1  # 块内行号 → 文件行号
-
-            # 收集「语句级」信息：{行号: (缩进, 文本)}
-            stmts = []
-            for i, raw in enumerate(raw_lines, 1):
-                line = raw.rstrip()
-                if not line.strip():
-                    continue
-                indent = len(raw) - len(raw.lstrip())
-                stmts.append((i, indent, line.strip()))
-
-            # 脚本级 extends = 缩进为 0 的 extends
-            ext = [(i, l) for i, ind, l in stmts if ind == 0 and re.match(r"^extends\s+\w", l)]
-            if len(ext) > 1:
-                book.add("syntax", "warning", name, base + ext[1][0] - 1,
-                         f"同一代码块出现 {len(ext)} 条脚本级 extends——"
-                         f"若这些是备选模板可忽略，若当同一脚本则只能有一条")
-            if ext:
-                ext_idx, ext_line = ext[0]
-                for i, ind, l in stmts:
-                    if i >= ext_idx:
-                        break
-                    if l.startswith("class_name ") or l.startswith("@"):
-                        continue
-                    book.add("syntax", "warning", name, base + i - 1,
-                             f"extends 后面跟的类声明之前还有语句（{l[:40]}）——"
-                             f"若这是一份完整脚本，extends 必须是第一条语句")
-                    break
-                ext_cls = re.match(r"^extends\s+(\w+)", ext_line).group(1)
-            else:
-                ext_cls = None
-
-            # 顶层 func 重名（只在自称完整脚本的块里报）
-            if ext:
-                seen_func = {}
-                for i, ind, l in stmts:
-                    if ind != 0:
-                        continue
-                    m = re.match(r"^(?:static\s+)?func\s+([A-Za-z_]\w*)\s*\(", l)
-                    if not m:
-                        continue
-                    fn = m.group(1)
-                    if fn in seen_func:
-                        book.add("syntax", "warning", name, base + i - 1,
-                                 f"函数 `{fn}` 在同一段脚本里定义了两次"
-                                 f"（首次在第 {base + seen_func[fn] - 1} 行）")
-                    else:
-                        seen_func[fn] = i
-                    file_funcs.setdefault(fn, []).append(i)
-
-            # ③ 成员遮蔽父类属性
-            #   注意作用域：只有**类成员**（类体里的 var）才会让脚本加载失败；
-            #   函数内的局部变量与同名成员只是 GDScript 的 shadowed_variable 警告。
-            #   所以要先算出每条 var 声明「属于哪个作用域」。
-            openers = []  # [(header_indent, kind, base_class)]，kind ∈ {"class","func"}
-            if ext_cls:
-                openers.append((-1, "class", ext_cls))
-            for i, ind, l in stmts:
-                m = re.match(r"^class\s+([A-Za-z_]\w*)\s*(?:extends\s+(\w+))?", l)
-                if m:
-                    openers.append((ind, "class", m.group(2)))
-                    continue
-                m = re.match(r"^(?:static\s+)?func\s+([A-Za-z_]\w*)\s*\(", l)
-                if m:
-                    openers.append((ind, "func", None))
-                    continue
-                m = re.match(r"^(?:@export[^ ]*\s+)*var\s+([A-Za-z_]\w*)", l)
-                if not m:
-                    continue
-                # 所属作用域 = 最近一个 header_indent < ind 的开启者
-                owner = None
-                for h_ind, kind, owner_base in reversed(openers):
-                    if h_ind < ind:
-                        owner = (kind, owner_base)
-                        break
-                if owner is None or owner[0] != "class":
-                    continue  # 函数内的局部变量：只是 shadowed_variable 警告
-                base_cls = owner[1]
-                if not base_cls or not index.has_class(base_cls):
-                    continue
-                parent_props = index.property_types(base_cls)
-                vname = m.group(1)
-                if vname in parent_props:
-                    book.add("syntax", "error", name, base + i - 1,
-                             f"`var {vname}` 遮蔽了父类 {base_cls} 的同名属性"
-                             f"（声明类型 {parent_props[vname]}）——"
-                             f"脚本会报 \"Member {vname} already exists "
-                             f"in parent class\" 而加载失败")
-
-            # ④ 括号配对（注释与字符串都已清空，不会误判）
-            depth = {"(": 0, "[": 0, "{": 0}
-            pairs = {")": "(", "]": "[", "}": "{"}
-            orig_lines = code.split("\n")
-            for i, (raw_orig, raw) in enumerate(zip(orig_lines, raw_lines), 1):
-                s = raw
-                for ch in s:
-                    if ch in depth:
-                        depth[ch] += 1
-                    elif ch in pairs:
-                        depth[pairs[ch]] -= 1
-                        if depth[pairs[ch]] < 0:
-                            book.add("syntax", "error", name, base + i - 1,
-                                     f"括号不配对：多余的 `{ch}`")
-                            depth[pairs[ch]] = 0
-                # 缩进要看**原始行**：清空后的行里注释内容已变成空格，会误判成混用
-                indent = raw_orig[: len(raw_orig) - len(raw_orig.lstrip())]
-                if "\t" in indent and " " in indent:
-                    book.add("syntax", "error", name, base + i - 1,
-                             "缩进里 tab 与空格混用（GDScript 只认一种）")
-            for ch, n in depth.items():
-                if n > 0:
-                    book.add("syntax", "error", name, base,
-                             f"括号不配对：`{ch}` 多出 {n} 个")
+            if lang == "gdscript":
+                check_syntax_block(book, name, code, start, index)
 
 
 # --------------------------------------------------------------------------- #
 # 规则三：统计读数
 # --------------------------------------------------------------------------- #
-def rule_stats(book: Book, articles):
+def compute_stats(articles):
     """统计口径（与 README / 封面一致）：
        - 正文中文字 = 剔除代码围栏后的 CJK 汉字数（U+4E00–U+9FFF）
-       - 代码行   = **带语言标记**的代码块内的非空行数（不含围栏本身）
-       - 围栏     = 所有 ``` 代码块的数量（其中带语言标记的另计）
-       - 表格     = 连续的、以 | 开头且以 | 结尾的行构成的表格块
-       - 示意图   = 含制表符画框线（+ - | 等）的非表格行
+       - 代码行   = 带语言标记的代码块内的非空行数（不含围栏本身）
+       - 代码块   = 所有 ``` 代码围栏数量（其中带语言标记的另计）
+       - 表格     = 正文中连续的、以 | 开头且以 | 结尾的表格块
+       - 示意图   = 含制表符画框线的连续行块（≥3 行）
     """
     code_lines = 0
     cjk = 0
@@ -1494,7 +1765,13 @@ def rule_stats(book: Book, articles):
     fences_lang = 0
     boxes = 0
     tables = 0
-    for _, text in articles:
+    numbered = 0
+    appendices = 0
+    for name, text in articles:
+        if name.startswith("appendix-"):
+            appendices += 1
+        else:
+            numbered += 1
         prose = strip_fenced(text)
         cjk += sum(1 for ch in prose if "\u4e00" <= ch <= "\u9fff")
         for lang, code, _ in split_blocks(text):
@@ -1504,8 +1781,6 @@ def rule_stats(book: Book, articles):
                 code_lines += sum(1 for ln in code.split("\n") if ln.strip())
         in_table = False
         box_run = 0
-        # ASCII 图示通常写在代码围栏里，所以示意图按**原文**统计；
-        # 表格在正文里，所以表格按**去围栏正文**统计。
         for ln in text.split("\n"):
             s = ln.strip().rstrip("\r")
             is_box = bool(re.search(r"[─-╿┌-┿╭-╯▏▕]", s)) or (
@@ -1527,8 +1802,10 @@ def rule_stats(book: Book, articles):
                     in_table = True
                 continue
             in_table = False
-    st = {
+    return {
         "articles": len(articles),
+        "numbered": numbered,
+        "appendices": appendices,
         "cjk": cjk,
         "code_lines": code_lines,
         "blocks": fences,
@@ -1536,44 +1813,324 @@ def rule_stats(book: Book, articles):
         "ascii_box": boxes,
         "tables": tables,
     }
-    for fname in ("README.md", "_cover.md"):
-        path = os.path.join(ROOT, fname)
-        if not os.path.exists(path):
+
+
+def _expect_vals(book, fname, text, desc, patterns, expected, tol=0.0, required=True, is_float=False):
+    found = []
+    for pat in patterns:
+        for m in re.finditer(pat, text):
+            raw = m.group(1)
+            val = float(raw) if is_float else int(raw.replace(",", "").replace("，", ""))
+            if not any(abs(v - val) < 1e-9 for v in found):
+                found.append(val)
+    if required and not found:
+        book.add("stats", "error", fname, 1, f"缺少{desc}读数（未匹配到规定格式）")
+        return
+    for got in found:
+        if abs(got - expected) > tol:
+            disp_got = f"{got:.1f}" if is_float else f"{got:,}"
+            disp_exp = f"{expected:.1f}" if is_float else f"{expected:,}"
+            book.add("stats", "error", fname, 1,
+                     f"{desc}读数漂移：文中 {disp_got}，实测 {disp_exp}")
+
+
+def check_stats_readings(book, st, readme_text, cover_text, sidebar_groups=None):
+    if readme_text is not None:
+        fname = "README.md"
+        _expect_vals(book, fname, readme_text, "文章篇数",
+                     [r"\*\*文章数\*\*[:：]\s*(\d+)\s*篇", r"\*\*文章篇数\*\*\s*\|\s*(\d+)"],
+                     st["articles"])
+        _expect_vals(book, fname, readme_text, "编号文章篇数", [r"(\d+)\s*篇编号文章"], st["numbered"])
+        _expect_vals(book, fname, readme_text, "附录篇数", [r"(\d+)\s*个附录"], st["appendices"])
+        _expect_vals(book, fname, readme_text, "代码行",
+                     [r"代码[^\n]{0,20}?(\d[\d,]*)\s*行", r"(\d[\d,]*)\s*行[^\n]{0,12}?代码"],
+                     st["code_lines"])
+        _expect_vals(book, fname, readme_text, "代码块数",
+                     [r"代码块数[^\n|]*\|\s*([\d,]+)\s*个", r"([\d,]+)\s*个代码块"],
+                     st["blocks"])
+        _expect_vals(book, fname, readme_text, "正文中文字（万字）", [r"约\s*([\d.]+)\s*万字"],
+                     st["cjk"] / 10000.0, tol=0.06, is_float=True)
+        _expect_vals(book, fname, readme_text, "正文中文字（精确字数）",
+                     [r"约\s*([\d]{1,3}(?:,\d{3})+)\s*字"], st["cjk"])
+        _expect_vals(book, fname, readme_text, "示意图",
+                     [r"(\d+)\s*张(?:\s*ASCII)?\s*示意图",
+                      r"\*\*示意图\s*/\s*表格\*\*\s*\|\s*(\d+)\s*/\s*\d+"], st["ascii_box"])
+        _expect_vals(book, fname, readme_text, "表格",
+                     [r"(\d+)\s*张表格", r"\*\*示意图\s*/\s*表格\*\*\s*\|\s*\d+\s*/\s*(\d+)"],
+                     st["tables"])
+
+        prose_rm = strip_fenced(readme_text)
+        mtoc = re.search(r"^##\s+.*目录", prose_rm, re.M)
+        if not mtoc:
+            book.add("stats", "error", fname, 1, "README 缺少目录章节（## 目录）")
+        else:
+            rest = prose_rm[mtoc.end():]
+            mend = re.search(r"^##\s+", rest, re.M)
+            toc = rest[:mend.start()] if mend else rest
+            base_line = prose_rm[:mtoc.end()].count("\n") + 1
+            subsections = []
+            cur_title = None
+            cur_body = []
+            cur_line = base_line
+            for off, ln in enumerate(toc.split("\n")):
+                mh = re.match(r"^###\s+(.+)$", ln)
+                if mh:
+                    if cur_title is not None:
+                        subsections.append((cur_title, cur_body, cur_line))
+                    cur_title = mh.group(1).strip()
+                    cur_body = []
+                    cur_line = base_line + off + 1
+                elif cur_title is not None:
+                    cur_body.append(ln)
+            if cur_title is not None:
+                subsections.append((cur_title, cur_body, cur_line))
+
+            pmap = {}
+            for title, body_lines, ln_no in subsections:
+                items = [l for l in body_lines if re.match(r"^\s*(?:\d+\.|[-*])\s+\S", l)]
+                mc = re.search(r"[（(]\s*(\d+)\s*篇\s*[)）]", title)
+                if mc and int(mc.group(1)) != len(items):
+                    book.add("stats", "error", fname, ln_no,
+                             f"目录分组「{title}」声明 {mc.group(1)} 篇，实际列表 {len(items)} 条")
+                clean_title = re.sub(r"[（(].*?[)）]", "", title).strip(" ⭐#")
+                pmap[clean_title] = (len(items), title, ln_no)
+            if sidebar_groups:
+                for gtitle, gfiles in sidebar_groups:
+                    if gtitle not in pmap:
+                        book.add("stats", "error", fname, 1,
+                                 f"README 目录缺少与 _sidebar 对应的分组「{gtitle}」")
+                    else:
+                        cnt, raw_t, ln_no = pmap[gtitle]
+                        if cnt != len(gfiles):
+                            book.add("stats", "error", fname, ln_no,
+                                     f"目录分组「{raw_t}」列出 {cnt} 条，_sidebar 该组 {len(gfiles)} 篇")
+
+    if cover_text is not None:
+        fname = "_cover.md"
+        _expect_vals(book, fname, cover_text, "文章篇数",
+                     [r"(\d+)\s*篇技术文档", r"\*\*文章数\*\*[:：]\s*(\d+)\s*篇"], st["articles"])
+        _expect_vals(book, fname, cover_text, "编号文章篇数", [r"(\d+)\s*篇编号文章"], st["numbered"])
+        _expect_vals(book, fname, cover_text, "附录篇数", [r"(\d+)\s*个附录"], st["appendices"])
+        _expect_vals(book, fname, cover_text, "代码行",
+                     [r"代码[^\n]{0,20}?(\d[\d,]*)\s*行", r"(\d[\d,]*)\s*行[^\n]{0,12}?代码"],
+                     st["code_lines"])
+        _expect_vals(book, fname, cover_text, "代码块数",
+                     [r"([\d,]+)\s*个代码块", r"代码块数[^\n|]*\|\s*([\d,]+)\s*个"], st["blocks"])
+        _expect_vals(book, fname, cover_text, "正文中文字（万字）", [r"约\s*([\d.]+)\s*万字"],
+                     st["cjk"] / 10000.0, tol=0.06, is_float=True)
+        _expect_vals(book, fname, cover_text, "正文中文字（精确字数）",
+                     [r"约\s*([\d]{1,3}(?:,\d{3})+)\s*字"], st["cjk"], required=False)
+        _expect_vals(book, fname, cover_text, "示意图", [r"(\d+)\s*张(?:\s*ASCII)?\s*示意图"],
+                     st["ascii_box"])
+        _expect_vals(book, fname, cover_text, "表格", [r"(\d+)\s*张表格"], st["tables"])
+
+
+def check_68_stats(book, t68_text, st, sidebar_groups=None):
+    fname = "68-project-summary.md"
+    prose = strip_fenced(t68_text)
+
+    m_art = re.search(r"\*\*总文章数\*\*[:：]\s*(\d+)\s*篇编号文章\s*\+\s*(\d+)\s*个附录（共\s*(\d+)\s*个文件）", t68_text)
+    if not m_art:
+        book.add("stats", "error", fname, 1, "68 统计数据缺少「总文章数」标准行")
+    else:
+        got = tuple(int(m_art.group(i)) for i in (1, 2, 3))
+        exp = (st["numbered"], st["appendices"], st["articles"])
+        if got != exp:
+            book.add("stats", "error", fname, 1, f"68 总文章数漂移：文中 {got}，实测 {exp}")
+
+    m_wan = re.search(r"\*\*总字数\*\*[:：]\s*正文中文约\s*([\d.]+)\s*万字", t68_text)
+    if not m_wan:
+        book.add("stats", "error", fname, 1, "68 统计数据缺少「总字数」行")
+    elif abs(float(m_wan.group(1)) - st["cjk"] / 10000.0) > 0.06:
+        book.add("stats", "error", fname, 1, f"68 总字数漂移：文中 {m_wan.group(1)} 万，实测 {st['cjk'] / 10000.0:.1f} 万")
+
+    m_code = re.search(r"\*\*代码量\*\*[:：]\s*([\d,]+)\s*行", t68_text)
+    if not m_code:
+        book.add("stats", "error", fname, 1, "68 统计数据缺少「代码量」行")
+    elif int(m_code.group(1).replace(",", "")) != st["code_lines"]:
+        book.add("stats", "error", fname, 1, f"68 代码量漂移：文中 {m_code.group(1)}，实测 {st['code_lines']}")
+
+    m_fig = re.search(r"\*\*图表\*\*[:：]\s*(\d+)\s*张\s*ASCII\s*示意图\s*\+\s*(\d+)\s*张表格", t68_text)
+    if not m_fig:
+        book.add("stats", "error", fname, 1, "68 统计数据缺少「图表」行")
+    else:
+        got_f = (int(m_fig.group(1)), int(m_fig.group(2)))
+        exp_f = (st["ascii_box"], st["tables"])
+        if got_f != exp_f:
+            book.add("stats", "error", fname, 1, f"68 图表读数漂移：文中 {got_f}，实测 {exp_f}")
+
+    m_cs = re.search(r"^###\s+分类统计", prose, re.M)
+    if not m_cs:
+        book.add("stats", "error", fname, 1, "68 缺少「分类统计」小节")
+        return
+    rest = prose[m_cs.end():]
+    m_next = re.search(r"^#{2,3}\s+", rest, re.M)
+    sec = rest[:m_next.start()] if m_next else rest
+    gmap = {t: len(fs) for t, fs in (sidebar_groups or [])}
+    seen_g = set()
+    seen_total = False
+    for ln in sec.split("\n"):
+        s = ln.strip()
+        if not s.startswith("|") or set(s) <= set("|-: "):
             continue
-        text = io.open(path, encoding="utf-8").read()
-
-        def expect_int(desc, needle_re, actual):
-            m = re.search(needle_re, text)
-            if not m:
-                return False
-            got = int(m.group(1).replace(",", "").replace("，", ""))
-            if got != actual:
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if len(cells) != 2:
+            continue
+        c0 = cells[0].replace("*", "").strip()
+        c1 = cells[1].replace("*", "").strip()
+        if not c1.isdigit():
+            continue
+        if c0.startswith("合计"):
+            seen_total = True
+            if int(c1) != st["articles"]:
                 book.add("stats", "error", fname, 1,
-                         f"{desc} 读数漂移：文中 {got}，实测 {actual}", desc)
-            return True
-
-        def expect_wan(desc, needle_re, actual):
-            m = re.search(needle_re, text)
-            if not m:
-                return False
-            got = float(m.group(1))
-            if abs(got - actual) > 0.06:
+                         f"68 分类统计合计漂移：文中 {c1}，实测 {st['articles']}")
+        elif c0 in gmap:
+            seen_g.add(c0)
+            if int(c1) != gmap[c0]:
                 book.add("stats", "error", fname, 1,
-                         f"{desc} 读数漂移：文中 {got} 万字，实测 "
-                         f"{round(actual, 1)} 万字", desc)
-            return True
+                         f"68 分类统计「{c0}」篇数 {c1} 与 _sidebar 该组 {gmap[c0]} 篇不一致")
+    if not seen_total:
+        book.add("stats", "error", fname, 1, "68 分类统计缺少合计行")
+    if gmap:
+        missing = sorted(set(gmap) - seen_g)
+        if missing:
+            book.add("stats", "error", fname, 1, f"68 分类统计缺少分组行：{missing}")
 
-        expect_int("篇数", r"(\d+)\s*篇", st["articles"])
-        expect_int("代码行", r"代码[^\n]{0,20}?(\d[\d,]*)\s*行", st["code_lines"])
-        expect_int("代码行", r"(\d[\d,]*)\s*行[^\n]{0,12}?代码", st["code_lines"])
-        # 「约 14.6 万字」与「145,900 字」两种写法，二选一命中即可
-        if not expect_wan("正文中文字", r"约\s*([\d.]+)\s*万字", st["cjk"] / 10000):
-            expect_int("正文中文字", r"正文中文字[^\n]{0,16}?(\d[\d,]*)\s*字", st["cjk"])
-            expect_int("正文中文字", r"([\d,]+)\s*字", st["cjk"])
-        expect_int("示意图", r"(\d+)\s*张\s*ASCII", st["ascii_box"])
-        expect_int("表格", r"(\d+)\s*张表格", st["tables"])
-        expect_int("表格", r"(\d+)\s*/\s*\d+\s*张表格", st["tables"])
+
+def check_article_self_wordcount(book, name, text):
+    n_tags = len(re.findall(r"字数：约", text))
+    if n_tags == 0:
+        return
+    ms = list(re.finditer(r"字数：约\s*([\d,]+)\s*字（不含代码块）", text))
+    if len(ms) != 1 or n_tags != 1:
+        book.add("stats", "error", name, 1,
+                 f"自报字数「字数：约 N 字（不含代码块）」应恰好 1 处且格式完整，实际匹配 {len(ms)} 处、标记 {n_tags} 处")
+        return
+    m = ms[0]
+    line_start = text.rfind("\n", 0, m.start()) + 1
+    line_end = text.find("\n", m.end())
+    if line_end < 0:
+        line_end = len(text)
+    line = text[line_start:line_end]
+    if line.count("（不含代码块）") != 1:
+        book.add("stats", "error", name, text[:m.start()].count("\n") + 1,
+                 "自报字数的「（不含代码块）」标签重复")
+    val = int(m.group(1).replace(",", ""))
+    cjk = sum(1 for ch in strip_fenced(text) if "\u4e00" <= ch <= "\u9fff")
+    if abs(val - cjk) / max(1, cjk) > 0.10:
+        book.add("stats", "error", name, text[:m.start()].count("\n") + 1,
+                 f"自报字数偏差超过 10%：文中约 {val:,} 字，实测正文 CJK {cjk:,} 字")
+
+
+def rule_stats(book: Book, articles):
+    st = compute_stats(articles)
+    texts = {}
+    for fname in ("README.md", "_cover.md"):
+        p = os.path.join(ROOT, fname)
+        if os.path.exists(p):
+            texts[fname] = io.open(p, encoding="utf-8").read()
+    sidebar_groups = []
+    sb_p = os.path.join(ROOT, "_sidebar.md")
+    if os.path.exists(sb_p):
+        _, sidebar_groups = parse_sidebar(io.open(sb_p, encoding="utf-8").read())
+    check_stats_readings(book, st, texts.get("README.md"), texts.get("_cover.md"), sidebar_groups)
+    for name, text in articles:
+        if name.startswith("68-"):
+            check_68_stats(book, text, st, sidebar_groups)
+        check_article_self_wordcount(book, name, text)
     return st
+
+
+def _replace_line_row(text, start_regex, new_row_func):
+    return re.sub(r"^" + start_regex + r".*$", lambda m: new_row_func(m.group(0)), text, flags=re.M)
+
+
+def update_stats_files(st, articles, sidebar_groups=None):
+    """仅在显式传入 --update-stats 时调用：把实测统计写回 README/_cover/68 与自报字数尾注。"""
+    changed = []
+
+    def save_lf(rel_path, new_text, old_text):
+        old_norm = old_text.replace("\r\n", "\n")
+        if new_text != old_norm:
+            with io.open(os.path.join(ROOT, rel_path), "w", encoding="utf-8", newline="\n") as f:
+                f.write(new_text)
+            changed.append(rel_path)
+
+    cjk_wan = f"{st['cjk'] / 10000.0:.1f}"
+
+    rm_p = os.path.join(ROOT, "README.md")
+    if os.path.exists(rm_p):
+        t = io.open(rm_p, encoding="utf-8", newline="").read().replace("\r\n", "\n")
+        t = re.sub(r"正文中文字约\s*[\d.]+\s*万字", lambda _: f"正文中文字约 {cjk_wan} 万字", t)
+        t = re.sub(r"(\*\*代码量\*\*[:：]\s*)[\d,]+\s*行", lambda m: m.group(1) + f"{st['code_lines']:,} 行", t)
+        t = re.sub(r"(\*\*图表数\*\*[:：]\s*)\d+\s*张\s*ASCII\s*示意图\s*\+\s*\d+\s*张表格",
+                   lambda m: m.group(1) + f"{st['ascii_box']} 张 ASCII 示意图 + {st['tables']} 张表格", t)
+        t = re.sub(r"(\*\*文章数\*\*[:：]\s*)\d+\s*篇（\d+\s*篇编号文章\s*\+\s*\d+\s*个附录）",
+                   lambda m: m.group(1) + f"{st['articles']} 篇（{st['numbered']} 篇编号文章 + {st['appendices']} 个附录）", t)
+        t = _replace_line_row(t, r"\| \*\*正文中文字数\*\* \|",
+                              lambda _: f"| **正文中文字数** | 约 {st['cjk']:,} 字 | 剔除代码围栏后的 CJK 汉字（U+4E00–U+9FFF） |")
+        t = _replace_line_row(t, r"\| \*\*代码行数\*\* \|",
+                              lambda _: f"| **代码行数** | {st['code_lines']:,} 行 | **带语言标记**的代码块内的非空行（不含围栏本身） |")
+        t = _replace_line_row(t, r"\| \*\*代码块数\*\* \|",
+                              lambda _: f"| **代码块数** | {st['blocks']:,} 个 | 全部 ``` 代码围栏（其中带语言标记的另计） |")
+        t = _replace_line_row(t, r"\| \*\*示意图 / 表格\*\* \|",
+                              lambda _: f"| **示意图 / 表格** | {st['ascii_box']} / {st['tables']} | 示意图=含制表符画框线的图示块；表格=正文中的 Markdown 表格 |")
+        t = _replace_line_row(t, r"\| \*\*文章篇数\*\* \|",
+                              lambda _: f"| **文章篇数** | {st['articles']}（{st['numbered']} 编号 + {st['appendices']} 附录） | — |")
+        t = _replace_line_row(t, r"\| \*\*文件数量\*\* \|",
+                              lambda _: f"| **文件数量** | {st['articles']} | — |")
+        save_lf("README.md", t, io.open(rm_p, encoding="utf-8", newline="").read())
+
+    cv_p = os.path.join(ROOT, "_cover.md")
+    if os.path.exists(cv_p):
+        t = io.open(cv_p, encoding="utf-8", newline="").read().replace("\r\n", "\n")
+        t = re.sub(r"\d+\s*篇技术文档（\d+\s*篇编号文章\s*\+\s*\d+\s*个附录）",
+                   lambda _: f"{st['articles']} 篇技术文档（{st['numbered']} 篇编号文章 + {st['appendices']} 个附录）", t)
+        t = re.sub(r"正文中文字约\s*[\d.]+\s*万字", lambda _: f"正文中文字约 {cjk_wan} 万字", t)
+        t = re.sub(r"[\d,]+\s*行代码（[\d,]+\s*个代码块）",
+                   lambda _: f"{st['code_lines']:,} 行代码（{st['blocks']:,} 个代码块）", t)
+        t = re.sub(r"\d+\s*张示意图\s*\+\s*\d+\s*张表格",
+                   lambda _: f"{st['ascii_box']} 张示意图 + {st['tables']} 张表格", t)
+        save_lf("_cover.md", t, io.open(cv_p, encoding="utf-8", newline="").read())
+
+    def update_footer(t, cjk_i):
+        rounded = int(round(cjk_i / 100.0)) * 100
+        out_lines = []
+        for ln in t.split("\n"):
+            if "字数：约" in ln:
+                ln = re.sub(r"字数：约\s*[\d,]+\s*字（不含代码块）",
+                            lambda _: f"字数：约 {rounded:,} 字（不含代码块）", ln)
+                while "（不含代码块）（不含代码块）" in ln:
+                    ln = ln.replace("（不含代码块）（不含代码块）", "（不含代码块）")
+            out_lines.append(ln)
+        return "\n".join(out_lines)
+
+    for name, text in articles:
+        if name.startswith("68-") or "字数：约" in text:
+            t = text.replace("\r\n", "\n")
+            if name.startswith("68-"):
+                t = re.sub(r"(\*\*总文章数\*\*[:：]\s*)[^\n]+",
+                           lambda m: m.group(1) + f"{st['numbered']} 篇编号文章 + {st['appendices']} 个附录（共 {st['articles']} 个文件）", t)
+                t = re.sub(r"(\*\*总字数\*\*[:：]\s*)[^\n]+",
+                           lambda m: m.group(1) + f"正文中文约 {cjk_wan} 万字（剔除代码围栏后的 CJK 汉字）", t)
+                t = re.sub(r"(\*\*代码量\*\*[:：]\s*)[^\n]+",
+                           lambda m: m.group(1) + f"{st['code_lines']:,} 行（带语言标记代码块内的非空行）", t)
+                t = re.sub(r"(\*\*图表\*\*[:：]\s*)[^\n]+",
+                           lambda m: m.group(1) + f"{st['ascii_box']} 张 ASCII 示意图 + {st['tables']} 张表格", t)
+                if sidebar_groups:
+                    for gtitle, gfiles in sidebar_groups:
+                        pat = r"(\|\s*" + re.escape(gtitle) + r"\s*\|\s*)\d+(\s*\|)"
+                        t = re.sub(pat, lambda m, n=len(gfiles): m.group(1) + str(n) + m.group(2), t)
+                t = _replace_line_row(
+                    t, r"\| \*\*合计",
+                    lambda _: f"| **合计（{st['numbered']} 编号 + {st['appendices']} 附录 = {st['articles']} 文件）** | **{st['articles']}** |")
+            cjk_i = sum(1 for ch in strip_fenced(t) if "\u4e00" <= ch <= "\u9fff")
+            t = update_footer(t, cjk_i)
+            p = os.path.join(ROOT, "articles", name)
+            save_lf("articles/" + name, t, io.open(p, encoding="utf-8", newline="").read())
+
+    return changed
 
 
 # --------------------------------------------------------------------------- #
@@ -1754,7 +2311,172 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
         else:
             print(f"[FAIL] 白名单作用域判据失效：{desc}")
             failures += 1
-    total_checks = len(SELFTEST_CASES) + len(extra_cases) + len(extra_ml) + len(allow_cases)
+    syntax_self_cases = [
+        ("extends Node\nextends Node3D\n", "多条脚本级 extends 判为 error", True, "error"),
+        ("var x = 1\nextends Node\n", "extends 前有普通语句判为 error", True, "error"),
+        ("class_name OkOrderZ\n@export var a: int = 1\nextends Node\n", "class_name 后接变量再 extends 判为 error", True, "error"),
+        ("@tool\nclass_name OkOrder2Z\nextends Node\n", "tool/class_name/extends 合法顺序不误报", False, "error"),
+        ("func a():\n\tpass\nfunc a():\n\tpass\n", "无 extends 块顶层 func 重名被抓", True, "error"),
+        ("extends Node\nclass A:\n\tfunc f():\n\t\tpass\n\tfunc f():\n\t\tpass\n", "内层类内 func 重名被抓", True, "error"),
+        ("extends Node\nclass A:\n\tfunc f():\n\t\tpass\nclass B:\n\tfunc f():\n\t\tpass\n", "不同内层类同名方法不误报", False, "error"),
+        ("extends Node\nfunc f():\n\tpass\nclass A:\n\tfunc f():\n\t\tpass\n", "顶层与内层类同名方法不误报", False, "error"),
+        ("extends Node\nclass_name TwoNamesZ\n", "extends 后单条 class_name 合法不误报", False, "error"),
+        ("class_name AaaZ\nclass_name BbbZ\n", "同一围栏两个顶层 class_name 被抓", True, "error"),
+        ("extends Node\n@export_range(0, 10) var name: int = 1\n", "带参 @export_range 成员遮蔽父类属性被抓", True, "error"),
+        ("extends Node\n@export_range (0, 10) var name: int = 1\n", "注解括号前带空格的合法写法同样参与遮蔽检查", True, "error"),
+        ("class A:\n\textends Node\n\tvar name: String = \"x\"\n", "多行 extends 的内层类成员遮蔽被抓", True, "error"),
+        ("extends Node\nfunc f():\n\tvar name = \"local\"\n", "函数内局部变量同名只是 shadow 警告不报 error", False, "error"),
+        ("extends Node\nfunc f():\n\tvar x = 1 +\n\t\t2\n", "括号外以二元运算符结尾换行（无反斜杠）被抓", True, "error"),
+        ("extends Node\nvar s = \"abc\" +\n\t\"def\"\n", "字符串 + 结尾括号外换行被抓", True, "error"),
+        ("extends Node\nvar x = (1 +\n\t2)\n", "括号内运算符换行合法不误报", False, "error"),
+        ("extends Node\nvar x = 1 + \\\n\t2\n", "反斜杠续行合法不误报", False, "error"),
+        ("extends Node\nfunc f():\n\tpush_warning(\"a\" +\n\t\t\"b\")\n", "函数括号内字符串拼接换行不误报", False, "error"),
+        ("extends Node\nfunc f():\n\tvar t = \"ab\"\n\t\t.length()\n", "括号外点号链式换行被抓", True, "error"),
+        ("class_name RefFooZ\nfunc f():\n\tget_tree()\n", "class_name 无 extends 默认 RefCounted 调 get_tree() 被抓", True, "error"),
+        ("extends Resource\nfunc f():\n\t$n\n", "Resource 子类用 $ 取子节点被抓", True, "error"),
+        ("class_name RefFoo2Z\nfunc f(j: Node):\n\tj.get_tree()\n\tj.queue_free()\n", "限定接收者的 j.get_tree() 在 RefCounted 脚本中不误报", False, "error"),
+        ("func f():\n\tget_tree()\n", "无 class_name/extends 的教学片段用 get_tree() 不误报", False, "error"),
+        ("extends Node\nfunc f():\n\tget_tree()\n", "Node 子类 get_tree() 不误报", False, "error"),
+    ]
+    for code, desc, expect_hit, sev in syntax_self_cases:
+        try:
+            book.finding_list = []
+            rule_syntax(book, [("selftest.md", "```gdscript\n" + code + "\n```")], index)
+            hits = [f for f in book.finding_list if f.rule == "syntax" and f.severity == sev]
+            bad = (expect_hit and not hits) or (not expect_hit and hits)
+        except Exception as exc:
+            bad = True
+            hits = []
+            desc = desc + " (异常: " + str(exc) + ")"
+        if bad:
+            print("[FAIL] syntax 自检: " + desc + (" -> " + hits[0].message if hits else ""))
+            failures += 1
+        else:
+            print("[ ok ] " + desc)
+
+    sb_mini = ["01-a.md", "02-b.md", "03-c.md"]
+
+    def _run_struct(fn):
+        b = Book()
+        fn(b)
+        return b.finding_list
+
+    struct_self_cases = [
+        ("git ls-files 口径拦截本地存在但未跟踪链接", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "[x](.audit-tmp/untracked_target_xyz.md)", tracked={"README.md"})), True),
+        ("行内代码中的伪链接不检查", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "`[x](missing_inline.md)`", tracked={"README.md"})), False),
+        ("围栏代码中的伪链接不检查", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "```\n[x](missing_fence.md)\n```", tracked={"README.md"})), False),
+        ("尖括号包裹链接目标合法解析", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "[x](<articles/01-a.md>)", tracked={"README.md", "articles/01-a.md"})), False),
+        ("尖括号自动链接本地文件不存在被抓", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "<articles/missing_auto.md>", tracked={"README.md"})), True),
+        ("尖括号自动链接外部 URL 不检查", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "<https://example.com/missing_auto.md>", tracked={"README.md"})), False),
+        ("URL 编码路径解码后核对", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "[x](articles/01%2Da.md)", tracked={"README.md", "articles/01-a.md"})), False),
+        ("表格行内代码含竖线不计列", lambda: _run_struct(lambda b: check_table_columns(b, "01-a.md", "| A | B |\n| --- | --- |\n| `x|y` | 2 |")), False),
+        ("表格转义竖线不计列", lambda: _run_struct(lambda b: check_table_columns(b, "01-a.md", "| A | B |\n| --- | --- |\n| x \\| y | 2 |")), False),
+        ("表格真实少列被抓", lambda: _run_struct(lambda b: check_table_columns(b, "01-a.md", "| A | B |\n| --- | --- |\n| only_one |")), True),
+        ("正常 H1 与层级不误报", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "# 第 1 篇：A\n\n## 一、X\n\n### 1.1 Y\n")), False),
+        ("缺 H1 被抓", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "## 一、X\n")), True),
+        ("两个 H1 被抓", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "# 第 1 篇：A\n# 第二个标题\n")), True),
+        ("H1 篇号与文件名不一致被抓", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "# 第 2 篇：A\n")), True),
+        ("附录 H1 格式合法", lambda: _run_struct(lambda b: check_article_h1_headings(b, "appendix-a-glossary.md", "# 附录 A：术语表\n")), False),
+        ("标题跳级被抓", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "# 第 1 篇：A\n\n## 一、X\n\n#### 跳级\n")), True),
+        ("代码块内井号注释不算标题跳级", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "# 第 1 篇：A\n\n## 一、X\n\n```gdscript\n# 注释\n### 注释\n```\n")), False),
+        ("前置元信息齐全不误报", lambda: _run_struct(lambda b: check_front_matter(b, "01-a.md", "> **本章导读**：导读\n> **本卷定位**: 第一卷\n> **前置知识**：无\n> **难度**：入门\n")), False),
+        ("前置知识为空被抓", lambda: _run_struct(lambda b: check_front_matter(b, "01-a.md", "> **本章导读**：导读\n> **本卷定位**: 第一卷\n> **前置知识**：\n> **难度**：入门\n")), True),
+        ("缺本章导读被抓", lambda: _run_struct(lambda b: check_front_matter(b, "01-a.md", "> **本卷定位**: 第一卷\n> **前置知识**：无\n> **难度**：入门\n")), True),
+        ("难度等级写法同样认可且值非空", lambda: _run_struct(lambda b: check_front_matter(b, "01-a.md", "> **本章导读**：导读\n> **本卷定位**: 第一卷\n> **前置知识**：无\n> **难度等级**：进阶\n")), False),
+        ("附录不要求前置元信息", lambda: _run_struct(lambda b: check_front_matter(b, "appendix-a-glossary.md", "# 附录 A\n")), False),
+        ("prev/next 与侧边栏顺序一致不误报", lambda: _run_struct(lambda b: check_prev_next(b, "02-b.md", "**上一篇**: [1](/articles/01-a.md)\n**下一篇**: [3](03-c.md)\n", sb_mini)), False),
+        ("prev/next 指向错误邻居被抓", lambda: _run_struct(lambda b: check_prev_next(b, "02-b.md", "**上一篇**: [3](/articles/03-c.md)\n**下一篇**: [3](/articles/03-c.md)\n", sb_mini)), True),
+        ("首篇不应有上一篇链接", lambda: _run_struct(lambda b: check_prev_next(b, "01-a.md", "**上一篇**: [0](00-x.md)\n**下一篇**: [2](02-b.md)\n", sb_mini)), True),
+        ("篇末真实小节标题检查（纯文字提及不算）", lambda: _run_struct(lambda b: check_tail_sections(b, "02-b.md", "正文提到延伸阅读\n**Godot 版本**: 4.x\n")), True),
+        ("篇末小节齐全不误报", lambda: _run_struct(lambda b: check_tail_sections(b, "02-b.md", "## 🔗 延伸阅读\n- x\n\n**Godot 版本**: 4.x\n")), False),
+        ("parse_sidebar 解析卷标题与文章顺序", lambda: parse_sidebar("* [首页](/README.md)\n* **第一卷：A**\n* [1. x](/articles/01-a.md)\n* **附录**\n* [附录 A](/articles/appendix-a-glossary.md)\n")[1] == [("第一卷：A", ["01-a.md"]), ("附录", ["appendix-a-glossary.md"])], True),
+    ]
+    for desc, fn, expect_hit in struct_self_cases:
+        try:
+            res = fn()
+            got_hit = (len(res) > 0) if isinstance(res, list) else bool(res)
+            bad = (got_hit != expect_hit)
+        except Exception as exc:
+            bad = True
+            desc = desc + " (异常: " + str(exc) + ")"
+        if bad:
+            print("[FAIL] structure 自检: " + desc)
+            failures += 1
+        else:
+            print("[ ok ] " + desc)
+
+    st_s = {"articles": 3, "numbered": 2, "appendices": 1, "cjk": 212131, "code_lines": 12345, "blocks": 40, "blocks_lang": 38, "ascii_box": 12, "tables": 34}
+    sg_s = [("第一卷：测试卷", ["01-a.md", "02-a.md"]), ("附录", ["appendix-a-x.md"])]
+    rm_s = "\n".join([
+        "**总字数**: 正文中文字约 21.2 万字",
+        "**代码量**: 12,345 行",
+        "**图表数**: 12 张 ASCII 示意图 + 34 张表格",
+        "**文章数**: 3 篇（2 篇编号文章 + 1 个附录）",
+        "| **正文中文字数** | 约 212,131 字 |",
+        "| **代码行数** | 12,345 行 |",
+        "| **代码块数** | 40 个 |",
+        "| **示意图 / 表格** | 12 / 34 |",
+        "| **文章篇数** | 3 |",
+        "## 目录",
+        "### 第一卷：测试卷（2 篇）",
+        "1. A",
+        "2. B",
+        "### 附录",
+        "- 附录 A",
+    ])
+    cv_s = "\n".join([
+        "- 3 篇技术文档（2 篇编号文章 + 1 个附录）",
+        "- 正文中文字约 21.2 万字",
+        "- 12,345 行代码（40 个代码块）",
+        "- 12 张示意图 + 34 张表格",
+    ])
+    t68_s = "\n".join([
+        "- **总文章数**: 2 篇编号文章 + 1 个附录（共 3 个文件）",
+        "- **总字数**: 正文中文约 21.2 万字",
+        "- **代码量**: 12,345 行",
+        "- **图表**: 12 张 ASCII 示意图 + 34 张表格",
+        "### 分类统计",
+        "| 部分 | 篇数 |",
+        "|------|-----:|",
+        "| 第一卷：测试卷 | 2 |",
+        "| 附录 | 1 |",
+        "| **合计（2 编号 + 1 附录 = 3 文件）** | **3** |",
+    ])
+    stats_self_cases = [
+        ("合法 README 与封面统计不误报", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s, cv_s, sg_s)), False),
+        ("约 X 万字与精确字数都查（不短路）", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s.replace("21.2 万", "21.1 万"), cv_s, sg_s)), True),
+        ("表格精确字数偏差被抓", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s.replace("212,131", "212,130"), cv_s, sg_s)), True),
+        ("封面示意图无 ASCII 字样也检查", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s, cv_s.replace("12 张示意图", "13 张示意图"), sg_s)), True),
+        ("代码块数 blocks 偏差被抓", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s.replace("40 个", "41 个"), cv_s, sg_s)), True),
+        ("封面缺代码块数读数被抓", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s, cv_s.replace("（40 个代码块）", ""), sg_s)), True),
+        ("README 卷标题声明篇数与列表条数不符被抓", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s.replace("（2 篇）", "（3 篇）"), cv_s, sg_s)), True),
+        ("README 附录组无篇数声明允许通过", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s, cv_s, sg_s)), False),
+        ("68 统计块合法不误报", lambda: _run_struct(lambda b: check_68_stats(b, t68_s, st_s, sg_s)), False),
+        ("68 分类统计行与侧边栏不符被抓", lambda: _run_struct(lambda b: check_68_stats(b, t68_s.replace("第一卷：测试卷 | 2", "第一卷：测试卷 | 3"), st_s, sg_s)), True),
+        ("68 合计与文章总数不符被抓", lambda: _run_struct(lambda b: check_68_stats(b, t68_s.replace("**3**", "**4**"), st_s, sg_s)), True),
+        ("68 代码量漂移被抓", lambda: _run_struct(lambda b: check_68_stats(b, t68_s.replace("12,345", "12,340"), st_s, sg_s)), True),
+        ("自报字数偏差 10% 内通过", lambda: _run_struct(lambda b: check_article_self_wordcount(b, "a.md", ("字" * 2000) + "\n*字数：约 2,100 字（不含代码块）*")), False),
+        ("自报字数偏差超 10% 被抓", lambda: _run_struct(lambda b: check_article_self_wordcount(b, "a.md", ("字" * 2000) + "\n*字数：约 3,000 字（不含代码块）*")), True),
+        ("自报字数标签重复被抓", lambda: _run_struct(lambda b: check_article_self_wordcount(b, "a.md", ("字" * 2000) + "\n*字数：约 2,000 字（不含代码块）（不含代码块）*")), True),
+        ("两条自报字数被抓", lambda: _run_struct(lambda b: check_article_self_wordcount(b, "a.md", ("字" * 2000) + "\n*字数：约 2,000 字（不含代码块）*\n*字数：约 2,000 字（不含代码块）*")), True),
+        ("无自报字数尾注不强制要求", lambda: _run_struct(lambda b: check_article_self_wordcount(b, "a.md", ("字" * 2000))), False),
+    ]
+    for desc, fn, expect_hit in stats_self_cases:
+        try:
+            res = fn()
+            got_hit = (len(res) > 0)
+            bad = (got_hit != expect_hit)
+        except Exception as exc:
+            bad = True
+            desc = desc + " (异常: " + str(exc) + ")"
+        if bad:
+            print("[FAIL] stats 自检: " + desc)
+            failures += 1
+        else:
+            print("[ ok ] " + desc)
+
+    total_checks = len(SELFTEST_CASES) + len(extra_cases) + len(extra_ml) + len(allow_cases) + len(syntax_self_cases) + len(struct_self_cases) + len(stats_self_cases)
+
     print(f"\n自检: {total_checks - failures}/{total_checks} 通过")
     return 1 if failures else 0
 
@@ -1769,7 +2491,18 @@ def main() -> int:
     ap.add_argument("--selftest", action="store_true", help="只跑判据自检")
     ap.add_argument("--report", default="", help="把结果写入文件")
     ap.add_argument("--strict", action="store_true", help="warning 也算失败")
+    ap.add_argument("--update-stats", action="store_true",
+                    help="把实测统计写回 README/_cover/68 与自报字数尾注后退出（默认门禁只读不写）")
     args = ap.parse_args()
+
+    if args.update_stats:
+        arts_u = read_articles(ARTICLES)
+        st_u = compute_stats(arts_u)
+        sb_u = os.path.join(ROOT, "_sidebar.md")
+        sg_u = parse_sidebar(io.open(sb_u, encoding="utf-8").read())[1] if os.path.exists(sb_u) else []
+        changed_u = update_stats_files(st_u, arts_u, sg_u)
+        print("统计读数已同步：" + ("、".join(changed_u) if changed_u else "无需修改（已是最新）"))
+        return 0
 
     if not os.path.exists(INDEX_PATH):
         print(f"缺少类参考索引: {INDEX_PATH}", file=sys.stderr)
