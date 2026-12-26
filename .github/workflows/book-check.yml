@@ -56,13 +56,13 @@ jobs:
 
       - name: 下载并校验 Godot 4.7.2 Linux 二进制（SHA-256 + 官方 SHA-512）
         run: |
-          curl --fail -sSL --retry 3 -o godot.zip \
+          curl --fail -sSL --retry 3 -o Godot_v4.7.2-stable_linux.x86_64.zip \
             https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           curl --fail -sSL --retry 3 -o SHA512-SUMS.txt \
             https://github.com/godotengine/godot/releases/download/4.7.2-stable/SHA512-SUMS.txt
-          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip" | sha256sum -c -
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  Godot_v4.7.2-stable_linux.x86_64.zip" | sha256sum -c -
           grep "  Godot_v4.7.2-stable_linux.x86_64.zip$" SHA512-SUMS.txt | sha512sum -c -
-          unzip -q godot.zip
+          unzip -q Godot_v4.7.2-stable_linux.x86_64.zip
           chmod +x Godot_v4.7.2-stable_linux.x86_64
           ./Godot_v4.7.2-stable_linux.x86_64 --headless --version
           echo "GODOT_BIN=$PWD/Godot_v4.7.2-stable_linux.x86_64" >> "$GITHUB_ENV"
