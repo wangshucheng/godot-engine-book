@@ -476,6 +476,8 @@ func load_from_json(path: String) -> Error:
 
 ```csharp
 // Unity - 序列化
+using UnityEngine;
+
 [System.Serializable]
 public class PlayerData {
     public string name;

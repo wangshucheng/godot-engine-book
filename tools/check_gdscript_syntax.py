@@ -199,9 +199,101 @@ def find_bad_cpp_includes(code: str, valid_headers: set, filename: str = "?", fe
     return bad
 
 
+def strip_csharp_code(code: str) -> str:
+    out = []
+    i, n = 0, len(code)
+    while i < n:
+        ch = code[i]
+        nxt = code[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            out.extend("  ")
+            i += 2
+            while i < n and code[i] != "\n":
+                out.append(" ")
+                i += 1
+        elif ch == "/" and nxt == "*":
+            out.extend("  ")
+            i += 2
+            while i < n:
+                if code[i] == "*" and i + 1 < n and code[i + 1] == "/":
+                    out.extend("  ")
+                    i += 2
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch == "@" and nxt == '"':
+            out.extend("  ")
+            i += 2
+            while i < n:
+                if code[i] == '"' and i + 1 < n and code[i + 1] == '"':
+                    out.extend("  ")
+                    i += 2
+                    continue
+                if code[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch in "@$" and nxt in "@$" and i + 2 < n and code[i + 2] == '"':
+            out.extend("   ")
+            i += 3
+            while i < n:
+                if code[i] == '"' and i + 1 < n and code[i + 1] == '"':
+                    out.extend("  ")
+                    i += 2
+                    continue
+                if code[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch == '"':
+            out.append(" ")
+            i += 1
+            while i < n:
+                if code[i] == "\\":
+                    out.append(" ")
+                    if i + 1 < n and code[i + 1] != "\n":
+                        out.append(" ")
+                    elif i + 1 < n:
+                        out.append("\n")
+                    i += 2
+                    continue
+                if code[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch == "'":
+            out.append(" ")
+            i += 1
+            while i < n:
+                if code[i] == "\\" and i + 1 < n:
+                    out.extend("  ")
+                    i += 2
+                    continue
+                if code[i] == "'":
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _is_unity_clean(clean: str) -> bool:
+    return bool(re.search(r"\busing\s+UnityEngine(?:\.[A-Za-z0-9_]+)*\s*;", clean)
+                or re.search(r":\s*[A-Za-z0-9_.]*MonoBehaviour\b", clean))
+
+
 def is_unity_cs_block(code: str) -> bool:
-    first = next((l.strip() for l in code.split("\n") if l.strip()), "")
-    return ("MonoBehaviour" in code or "using UnityEngine" in code or first.startswith("// Unity"))
+    return _is_unity_clean(strip_csharp_code(code))
 
 
 def classify_cs_blocks(articles=None, articles_dir: str = ARTICLES_DIR):
@@ -216,13 +308,18 @@ def classify_cs_blocks(articles=None, articles_dir: str = ARTICLES_DIR):
             if lang not in ("csharp", "cs"):
                 continue
             total += 1
-            if is_unity_cs_block(code):
+            clean = strip_csharp_code(code)
+            if _is_unity_clean(clean):
                 unity += 1
-            elif "class " not in code:
+            elif not re.search(r"\bclass\s+[A-Za-z_]\w*", clean):
                 nonclass += 1
             else:
                 selected.append({"file": fn, "line": start + 1, "code": code})
     return {"total": total, "unity": unity, "nonclass": nonclass, "selected": selected}
+
+
+def strict_empty_guard_fails(strict: bool, count: int) -> bool:
+    return bool(strict and count == 0)
 
 
 def load_cpp_header_set(path: str = DEFAULT_CPP_HEADER_LIST) -> set:
@@ -329,6 +426,8 @@ def run_gdscript_checks(godot: str, blocks: list, do_scripts: bool, do_fragments
         )
         if timed_out_imp:
             raise RuntimeError("godot --import 生成类缓存超时")
+        if rc_imp != 0:
+            raise RuntimeError(f"godot --import 返回非零退出码（rc={rc_imp}）：\n{out_imp[-1000:]}")
         cache_file = os.path.join(proj_dir, ".godot", "global_script_class_cache.cfg")
         if not os.path.isfile(cache_file):
             raise RuntimeError(f"godot --import 未生成全局类缓存（rc={rc_imp}）：\n{out_imp[-1000:]}")
@@ -496,12 +595,55 @@ def run_selftest() -> int:
     cases.append(("不存在的 godot_cpp 头路径被抓且行号正确", bad2 == [(21, "godot_cpp/classes/not_a_header_xyz.hpp")], True))
 
     mini_cs = [("c.md", "```csharp\npublic class A : MonoBehaviour {}\n```\n"
-                      "```csharp\n// Unity 内存对比\nvar x = new object();\n```\n"
+                      "```csharp\nusing UnityEngine;\nvar x = new GameObject();\n```\n"
                       "```csharp\nvar list = new List<int>();\n```\n"
                       "```csharp\nusing Godot;\npublic partial class GoodCs : Node { }\n```\n")]
     cs_info = classify_cs_blocks(mini_cs)
     cases.append(("C# 分类区分 Unity / 非类片段 / Godot 类",
                   cs_info["total"] == 4 and cs_info["unity"] == 2 and cs_info["nonclass"] == 1 and len(cs_info["selected"]) == 1, True))
+
+    # Task Final 新增：C# 注释/字符串剥离与分类、tab 类声明、空目标 strict 保护、--import rc 检查
+    cases.append(("C# 注释里提 MonoBehaviour 不把 Godot 类误判为 Unity 跳过",
+                  is_unity_cs_block('// 与 Unity MonoBehaviour 生命周期对比\npublic partial class G : Node { }'), False))
+    cases.append(("C# 字符串里含 using UnityEngine/MonoBehaviour 不误判 Unity",
+                  is_unity_cs_block('public partial class G : Node { string s = "using UnityEngine; MonoBehaviour"; }'), False))
+    cases.append(("真实 Unity 继承与 using UnityEngine 仍识别为 Unity",
+                  is_unity_cs_block('using UnityEngine;\npublic class U : MonoBehaviour {}'), True))
+    cases.append(("Unity 注释掉的 using 不影响真实 Godot 类",
+                  is_unity_cs_block('// using UnityEngine;\n/* MonoBehaviour */\npublic partial class G2 : Node {}'), False))
+    try:
+        mini_cs2 = [("c.md",
+                     "```csharp\n// 对比 MonoBehaviour\npublic partial class\tFooTabZ : Godot.Node { void M() { } }\n```\n")]
+        ci2 = classify_cs_blocks(mini_cs2)
+        cases.append(("tab 分隔 class 声明且有 MonoBehaviour 注释的 Godot 类仍入选编译",
+                      ci2["unity"] == 0 and ci2["nonclass"] == 0 and len(ci2["selected"]) == 1, True))
+    except Exception:
+        cases.append(("tab 分隔 class 声明分类测试可执行", False, True))
+
+    def _strict_empty_ok(strict, count):
+        # 新增纯策略函数：--strict 且目标数为 0 应视为失败（不允许 0/0 假绿）
+        try:
+            return strict_empty_guard_fails(strict, count) == (strict and count == 0)
+        except Exception:
+            return False
+
+    cases.append(("--strict 空目标保护判据（0 个目标判失败，非 strict 或目标非空不误判）",
+                  _strict_empty_ok(True, 0) and _strict_empty_ok(False, 0) and _strict_empty_ok(True, 5) and _strict_empty_ok(False, 5), True))
+
+    try:
+        # --import 返回非零必须抛 RuntimeError（即使不检查后续文件也拒绝继续）
+        from unittest import mock as _mock
+        with _mock.patch.object(sys.modules[__name__], "_run_cmd", return_value=(1, "import failed", False)):
+            import_raised = False
+            try:
+                run_gdscript_checks("fake_godot_bin", [], True, False, 1)
+            except RuntimeError:
+                import_raised = True
+            except Exception:
+                import_raised = False
+        cases.append(("godot --import 返回非零时按基础设施异常抛 RuntimeError 拒绝继续", import_raised, True))
+    except Exception:
+        cases.append(("godot --import 非零测试可执行", False, True))
 
     failures = 0
     for desc, got, exp in cases:
@@ -529,7 +671,7 @@ def main() -> int:
     ap.add_argument("--godot", default=os.environ.get("GODOT_BIN", ""),
                     help="Godot 可执行文件路径（默认取环境变量 GODOT_BIN 或 PATH 上的 godot/godot4）")
     ap.add_argument("--strict", action="store_true",
-                    help="阻断模式：所选检查任一失败返回 1；缺所需二进制等无法执行返回 2（非 strict 只报告不阻断）")
+                    help="阻断模式：所选检查任一失败返回 1，或 --strict 空目标判失败；缺所需二进制等基础设施异常无论 strict 与否均返回 2")
     ap.add_argument("--script-blocks", action="store_true", help="检查脚本级 GDScript 块")
     ap.add_argument("--wrap-fragments", action="store_true", help="包装检查非脚本级教学片段")
     ap.add_argument("--shader-check", action="store_true", help="检查 GDShader 编译状态")
@@ -560,25 +702,23 @@ def main() -> int:
     need_godot = do_scripts or args.wrap_fragments or args.shader_check
     godot = find_godot_binary(args.godot) if need_godot else ""
     if need_godot and not godot:
-        msg = "未找到 Godot 可执行文件：请用 --godot 指定或设置 GODOT_BIN 环境变量。"
+        msg = "未找到 Godot 可执行文件（基础设施异常）：请用 --godot 指定或设置 GODOT_BIN 环境变量。"
         print(msg, file=sys.stderr)
-        if args.strict:
-            return 2
-        report_lines.append(msg + "（非 strict 模式跳过 Godot 相关项）")
-        need_godot = False
+        return 2
 
     if need_godot and (do_scripts or args.wrap_fragments):
         blocks = collect_gdscript_blocks(articles_dir=args.articles_dir)
         try:
             s_res, f_res = run_gdscript_checks(godot, blocks, do_scripts, args.wrap_fragments, max(1, args.jobs))
         except Exception as exc:
-            msg = f"GDScript 临时工程构建或类缓存生成失败：{exc}"
+            msg = f"GDScript 临时工程构建或类缓存生成失败（基础设施异常）：{exc}"
             print(msg, file=sys.stderr)
-            if args.strict:
-                return 2
-            report_lines.append(msg)
-            s_res, f_res = [], []
+            return 2
         if do_scripts:
+            if strict_empty_guard_fails(args.strict, len(s_res)):
+                msg = "[GDScript 脚本级] --strict 下脚本级目标数为 0，拒绝 0/0 假绿（基础设施异常）。"
+                report_lines.append(msg)
+                infra_errors += 1
             s_ok = sum(1 for r in s_res if r["ok"])
             report_lines.append(
                 f"[GDScript 脚本级] 全书 gdscript 围栏 {len(blocks)} 个，其中脚本级 {len(s_res)} 个；"
@@ -586,6 +726,9 @@ def main() -> int:
             report_lines += _format_block_failures("脚本级失败明细：", s_res)
             failures += len(s_res) - s_ok
         if args.wrap_fragments:
+            if strict_empty_guard_fails(args.strict, len(f_res)):
+                report_lines.append("[GDScript 教学片段] --strict 下片段目标数为 0，拒绝 0/0 假绿（基础设施异常）。")
+                infra_errors += 1
             f_ok = sum(1 for r in f_res if r["ok"])
             by_kind = {}
             for r in f_res:
@@ -603,7 +746,10 @@ def main() -> int:
 
     if need_godot and args.shader_check:
         sources = extract_gdshader_sources(articles_dir=args.articles_dir)
-        sh_res = run_shader_checks(godot, sources, max(1, args.jobs), args.rendering_driver)
+        if strict_empty_guard_fails(args.strict, len(sources)):
+            report_lines.append("[GDShader 编译] --strict 下着色器目标数为 0，拒绝 0/0 假绿（基础设施异常）。")
+            infra_errors += 1
+        sh_res = run_shader_checks(godot, sources, max(1, args.jobs), args.rendering_driver) if sources else []
         sh_ok = sum(1 for r in sh_res if r["ok"])
         mode_desc = f"真实渲染驱动 {args.rendering_driver} 离屏编译" if args.rendering_driver else "纯 --headless ShaderMaterial 挂载（ShaderLanguage 语法/语义编译）"
         report_lines.append(f"[GDShader 编译] 共收集 {len(sources)} 段 GDShader（围栏 + gdscript 内嵌字符串），方式：{mode_desc}；通过 {sh_ok}/{len(sh_res)}，失败 {len(sh_res) - sh_ok}。")
@@ -621,6 +767,9 @@ def main() -> int:
             for b in cpp_res["items"]:
                 report_lines.append(f"  - {b['file']}:{b['line']} 不存在：#include <{b['include']}>")
             failures += cpp_res["bad_count"]
+            if strict_empty_guard_fails(args.strict, cpp_res["total_includes"]):
+                report_lines.append("[C++ godot_cpp 头路径] --strict 下 include 目标数为 0，拒绝 0/0 假绿（基础设施异常）。")
+                infra_errors += 1
         except Exception as exc:
             report_lines.append(f"[C++ godot_cpp 头路径] 检查无法执行：{exc}")
             infra_errors += 1
@@ -629,11 +778,13 @@ def main() -> int:
         cs_info = classify_cs_blocks(articles_dir=args.articles_dir)
         dotnet_bin = shutil.which(args.dotnet) if not os.path.isfile(args.dotnet) else args.dotnet
         if not dotnet_bin:
-            report_lines.append("[C# dotnet build] 未找到 dotnet CLI（需安装 .NET 8 SDK）。")
-            if args.strict:
-                infra_errors += 1
+            report_lines.append("[C# dotnet build] 未找到 dotnet CLI（基础设施异常，需安装 .NET 8 SDK）。")
+            infra_errors += 1
         else:
-            cs_res = run_cs_checks(cs_info, dotnet_bin, args.cs_sdk_version)
+            cs_res = run_cs_checks(cs_info, dotnet_bin, args.cs_sdk_version) if cs_info["selected"] else []
+            if strict_empty_guard_fails(args.strict, len(cs_res)):
+                report_lines.append("[C# dotnet build] --strict 下完整 C# 类目标数为 0，拒绝 0/0 假绿（基础设施异常）。")
+                infra_errors += 1
             cs_ok = sum(1 for r in cs_res if r["ok"])
             report_lines.append(
                 f"[C# dotnet build] C# 围栏共 {cs_info['total']} 个：跳过 Unity 对照 {cs_info['unity']} 个、"
@@ -653,10 +804,10 @@ def main() -> int:
         with io.open(args.report, "w", encoding="utf-8", newline="\n") as f:
             f.write(out_text)
 
-    if not args.strict:
-        return 0
     if infra_errors:
         return 2
+    if not args.strict:
+        return 0
     return 1 if failures else 0
 
 

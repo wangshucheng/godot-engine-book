@@ -17,7 +17,11 @@
 3. **`compatibility_minimum` 与基线是两个概念**
    - `compatibility_minimum` 是写在 `.gdextension` 里给**运行引擎**看的最低兼容版本下限：引擎版本低于它时拒绝加载扩展。
    - GDExtension 的 ABI 兼容方向是**向后兼容**：用较早小版本的 godot-cpp 构建的扩展可在较晚小版本引擎运行，反之不保证。
-   - 示例按本书 4.7.2 基线构建时写 `compatibility_minimum = "4.7.2"`，正文代码值与解释必须一致；若以特定旧版本作为教学举例目标（例如第 69 篇 §1.4 以目标 4.3 为例），必须写清例子目标版本与基线的区别。
+   - 示例按本书 4.7.2 基线构建时写 `compatibility_minimum = "4.7.2"`，正文代码值与解释必须一致；若要声明支持更低版本运行引擎（例如只用到 4.3 时代 API 并以 `api_version=4.3` 构建），必须写清构建目标 `api_version`、最低运行下限与本书基线 4.7.2 三者的区别。
+4. **godot-cpp v10 独立版本与 `api_version`**
+   - godot-cpp 自 **v10** 起独立版本编号，官方仓库**没有** `4.x` 或 `4.7` 小版本分支。本书 4.7.2 基线示例使用固定 tag **`10.0.1-stable`**（`git clone -b 10.0.1-stable` 或 submodule 检出该 tag / 锁定提交 SHA），禁止指引读者克隆不存在的 `4.x` / `4.7` 分支。
+   - `api_version` 是 SCons **构建目标 API 参数**，两段小版本格式（godot-cpp `10.0.1-stable` 支持 `4.3` / `4.4` / `4.5` / `4.6` / `4.7` / `4.8`），不能写三段 `4.7.2`；未显式传 `custom_api_file` 时缺省 `api_version` 会报 `UserError`。
+   - 扩展 `SConstruct` 写 `env = SConscript("godot-cpp/SConstruct", {"api_version": "4.7"})`（官方 README 推荐），命令行构建传 `scons ... api_version=4.7`；引擎本体自定义模块构建（`custom_modules=...`）不走 godot-cpp，不传 `api_version`。
 
 ---
 
@@ -96,7 +100,7 @@
    - Godot 3 残留写法判错：数组/字典清空判断用 `.is_empty()`，不写 `.empty()`；信号连接用 `signal.connect(callable)`，不用 `connect("sig", self, "...")` 旧式签名除非显式说明版本差异。
    - `Input`、`Vector3` 等 Godot 类型不会因为是 Unity 同名词而被豁免。
    - C# 示例调用 Godot 已知类型方法时按官方成员核对（C# 为 PascalCase 方法名）。
-   - C++ `godot::` 命名空间类名、`memnew(...)` 类名须在官方索引或当前示例已声明的自定义类中；`#include <godot_cpp/...>` 路径以官方 `godot-cpp` 仓库对应分支目录树为准。
+   - C++ `godot::` 命名空间类名、`memnew(...)` 类名须在官方索引或当前示例已声明的自定义类中；`#include <godot_cpp/...>` 路径以固定版本 `godot-cpp`（4.7 示例对应官方 tag `10.0.1-stable`）的静态头与 `gdextension/extension_api-4-7.json` 生成头清单（`tools/godot_cpp_headers_4.7.txt`）为准。
    - GDShader 按 `shader_type`（`spatial` / `canvas_item` / `particles` 等）检查内建变量合法性；不把 GLSL 原生写法直接混进 Godot `Shader` 内建输出名。
    - 常用 API 的精确签名别凭习惯猜（均已由真编译验证过）：
      - GDScript `Array` 没有 `.sum()` 方法（用循环求和）；`CanvasItem` 重绘用 `queue_redraw()`（`update()` 是 Godot 3 已移除旧名）。

@@ -320,16 +320,19 @@
       // 窄屏（≤768 CSS px）初始与跳转后收起抽屉侧栏，避免遮住正文；桌面宽度完全不影响
       plugins: [
         function mobileDrawerPlugin(hook) {
-          hook.init(function () {
+          function closeOnMobile() {
             if (window.innerWidth <= 768) {
               document.body.classList.add('close');
             }
-          });
-          hook.doneEach(function () {
-            if (window.innerWidth <= 768) {
+          }
+          hook.init(closeOnMobile);
+          hook.doneEach(closeOnMobile);
+          document.addEventListener('click', function (e) {
+            if (window.innerWidth <= 768 && e.target && e.target.closest && e.target.closest('.sidebar a')) {
               document.body.classList.add('close');
             }
           });
+          window.addEventListener('hashchange', closeOnMobile);
         }
       ],
 

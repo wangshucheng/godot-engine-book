@@ -32,9 +32,9 @@ python tools/check_gdscript_syntax.py --selftest
 
 退出码约定：
 
-- `verify_book.py`：`0` 通过；`1` 有 `error`（或 `--strict` 下有 `warning`）；`2` 门禁自身异常（缺 `godot_api_index.json` 或运行抛错）。
+- `verify_book.py`：`0` 通过；`1` 有 `error`（或 `--strict` 下有 `warning`）；`2` 门禁自身异常（缺 `godot_api_index.json`、运行抛错）或 `--rules` 参数错误（未知规则名、空白或空列表，此时 stderr 给出原因并返回 2）。
 - `fetch_godot_api.py`：正常结束 `0`；下载失败数 `bad > 0` 或清单校验失败返回 `2`（拒绝生成索引）；`--selftest` 失败返回 `1`。
-- `check_gdscript_syntax.py`：不加 `--strict` 为报告模式（返回 `0`）；加 `--strict` 后所选检查全部通过返回 `0`，有失败项返回 `1`，缺 Godot/dotnet 二进制或临时工程基础设施异常返回 `2`（绝不因缺工具静默返回 0）。
+- `check_gdscript_syntax.py`：基础设施异常（缺所需 Godot/dotnet 二进制、`godot --import` 非零退出或超时、临时工程/类缓存生成异常、`--strict` 空目标拒绝 0/0 假绿、C++ 清单读取异常）**无论是否 `--strict` 一律返回 `2`**；无基础设施异常时，不加 `--strict` 为报告模式返回 `0`（有检查失败项也不阻断），加 `--strict` 后全部通过返回 `0`、有检查失败项返回 `1`。
 
 ## 文件清单
 
@@ -42,10 +42,10 @@ python tools/check_gdscript_syntax.py --selftest
 |---|---|
 | `tools/verify_book.py` | 书稿静态门禁本体（含 `--selftest` 与 `--update-stats`） |
 | `tools/fetch_godot_api.py` | 抓取官方类参考 XML、完整性校验并原子重建 API 索引（含 `--selftest`） |
-| `tools/godot_api_index.json` | Godot **4.7.2** 官方类参考索引（基线 `4.7.2`，`class_count = 1077`） |
-| `tools/api_allowlist.txt` | API 精确白名单（当前 190 条，**全部**带 `@文件名` 限定） |
+| `tools/godot_api_index.json` | Godot **4.7.2** 官方类参考索引（基线 `4.7.2`，`class_count = 1076`） |
+| `tools/api_allowlist.txt` | API 精确白名单（当前 186 条，**全部**带 `@文件名` 限定） |
 | `tools/check_gdscript_syntax.py` | 真实 Godot/GDShader 编译检查、C++ 头路径核对与 C# `dotnet build` 检查 |
-| `tools/godot_cpp_headers_4.7.txt` | Godot 4.7 对应的 `godot_cpp/` 可用头文件完整快照（1,150 个头路径） |
+| `tools/godot_cpp_headers_4.7.txt` | Godot 4.7 对应的 `godot_cpp/` 可用头文件完整快照（1,150 个头路径，来源固定 tag `10.0.1-stable`） |
 | `tools/README.md` | 本说明文档 |
 
 ---
@@ -61,7 +61,7 @@ python tools/check_gdscript_syntax.py --selftest
 | `--script-blocks` | 把全库顶层 `class_name` 写入临时工程并 `--import` 生成全局类缓存，然后对每个脚本级块（列 0 有 `extends` 或 `class_name`）跑 `godot --headless --check-only --script res://...` | **阻断**（`--strict`） |
 | `--shader-check` | 提取含 `shader_type ...;` 语句的 `glsl` 围栏与 `gdscript` 三引号内嵌着色器，在 `--headless` 下逐个把 `Shader` 赋给 `ShaderMaterial` 触发 `ShaderLanguage` 完整语法与语义编译 | **阻断**（`--strict`） |
 | `--cpp-headers` | 校验所有 `#include <godot_cpp/...>` 是否存在于 1,150 个官方头文件清单内 | **阻断**（`--strict`） |
-| `--cs-check` | 对非 Unity、含完整类声明的 `csharp` 块逐个建独立 `Godot.NET.Sdk/4.7.2` 工程执行 `dotnet build`（`net8.0`，`TreatWarningsAsErrors=true`） | **阻断**（`--strict`） |
+| `--cs-check` | 对非 Unity、含完整类声明的 `csharp` 块逐个建独立 `Godot.NET.Sdk/4.7.2` 工程执行 `dotnet build`（`net8.0`，`TreatWarningsAsErrors=true`）；先剥离 C# 注释/字符串再按 `using UnityEngine...;` 或继承 `MonoBehaviour` 判 Unity、按 `class` 声明判完整类，避免注释里提 `MonoBehaviour` 导致漏编译 | **阻断**（`--strict`） |
 | `--wrap-fragments` | 非脚本级教学片段按确定性规则包装（首句为声明类语句 → `extends Node` 类体；其余 → `extends Node` 的 `_fragment_check()` 函数体并加 4 空格缩进）后试编译 | **不阻断**（CI 不加 `--strict`，仅出统计报告） |
 
 通用参数：
@@ -80,23 +80,23 @@ python tools/check_gdscript_syntax.py --selftest
 |---|---|---|
 | GDScript 围栏总数 | **992** 个 | 由行首锚定的 `split_blocks` 精确解析（不是把字符串里/缩进的 ```` ``` ```` 误算的粗略计数） |
 | 脚本级 GDScript 块 | **597 / 597 通过 `--check-only`** | CI 阻断主项；Windows 本机与 Linux Godot 4.7.2 二进制（WSL）实测结果一致 |
-| 非脚本级教学片段 | **395** 个；`--wrap-fragments` 原样包装后 **117 / 395** 通过 | 其余 278 个引用了同篇其它片段才定义的变量/函数或缺类上下文；包装只加外壳不编造实现，CI 仅作报告。**全部 992 个围栏 100% 由 `verify_book.py` 静态 `api`/`syntax` 检查覆盖** |
+| 非脚本级教学片段 | **395** 个；`--wrap-fragments` 原样包装后 **118 / 395** 通过 | 其余 277 个引用了同篇其它片段才定义的变量/函数或缺类上下文；包装只加外壳不编造实现，CI 仅作报告。**全部 992 个围栏 100% 由 `verify_book.py` 静态 `api`/`syntax` 检查覆盖** |
 | GDShader 段数 | **28 / 28 通过编译**（26 个 `glsl` 围栏 + 2 个内嵌字符串着色器） | CI 用 `--headless` `ShaderMaterial` 触发 `ShaderLanguage` 语法与语义编译；本机另在 Vulkan（Forward+）、OpenGL3（Compatibility）、D3D12 三个真实 GPU 后端离屏编译也均为 **28/28** |
 | C++ `godot_cpp` 头路径 | 书内 **41 处** `godot_cpp/` `#include`，**0 处非法**（23 个不同头路径） | 有效清单 **1,150** 个头（72 个 git 静态头 + 按官方 `binding_generator.py` 规则从 `extension_api-4-7.json` 生成的类/内建类型头） |
-| C# `dotnet build` | **6 / 6 通过**（0 错误、0 警告，警告视为错误） | `csharp` 围栏共 **18** 个：跳过 Unity 对照 **7** 个、非完整类教学语句片段 **5** 个（这些由静态规则覆盖）；完整类逐块独立工程编译 |
+| C# `dotnet build` | **6 / 6 通过**（0 错误、0 警告，警告视为错误） | `csharp` 围栏共 **18** 个：按剥离注释后的真实代码识别出 Unity 对照 **5** 个（含 `using UnityEngine...;` 或继承 `MonoBehaviour`）、非完整类教学语句/接口片段 **7** 个（其中 2 个纯 API 片段无 `using`/继承标注，归为片段而非靠首行注释归类）；完整非 Unity 类仍为 **6** 个逐块独立工程编译 |
 
 ### 真实编译检查的诚实边界（必读，不虚报）
 
 1. **`Signal.emit(...)` 是可变参数方法**：实测 `hit.emit(1, 2)` 或 `hit.emit("abc")` 在 `--check-only` 下返回码仍为 0（实参个数/类型属运行期检查）；发射未声明的信号名 `typo_sig.emit(...)` 会在编译期报 `Identifier ... not declared`。信号实参正确性需运行场景验证。
 2. **GDShader 退出码不可靠**：Godot 报 `SHADER ERROR` / `Shader compilation failed` 时进程退出码仍可能为 `0`，工具因此**扫描输出文本标志**判错（`--selftest` 有专门回归用例）。同理 GDScript 判据同时检查 `returncode == 0` 和 `SCRIPT ERROR`/`Parse Error`/`Compile Error`/`ERROR:` 输出。
 3. **dummy RenderingServer 边界**：`--headless` 走 dummy RS，执行完整 `ShaderLanguage` 编译但不生成后端驱动 SPIR-V/HLSL 二进制；驱动层后端编译由本机真实 GPU 三驱动验证补证（本机已跑），CI 用无需 GPU 的 `--headless` 保持确定性。
-4. **C++ 未做 SCons 全量编译**：C++ 检查覆盖静态 API 类名、`#include <godot_cpp/...>` 路径与文档级说明，不等于把每个 C++ 示例用 `scons` 全量编成 `.dll`（引擎内自定义模块与 GDExtension 示例依赖各自的 SConstruct 上下文）。自定义模块自建的相对头（如 `modules/summator/summator.h`）不在上游树中属正常。
+4. **C++ 未做 SCons 全量编译**：C++ 检查覆盖静态 API 类名、`#include <godot_cpp/...>` 路径与文档级说明，不等于把每个 C++ 示例用 `scons` 全量编成 `.dll`（引擎内自定义模块与 GDExtension 示例依赖各自的 SConstruct 上下文）。自定义模块自建的相对头（如 `modules/summator/summator.h`）不在上游树中属正常。文档中的 GDExtension 构建说明已按 godot-cpp v10 修正：固定 tag `10.0.1-stable`（无 `4.x`/`4.7` 分支），`SConstruct` 传 `{"api_version": "4.7"}` 与命令行 `api_version=4.7`（两段格式，可选 `4.3`–`4.8`；指定 `custom_api_file` 时除外），并把运行加载下限 `compatibility_minimum`（本例 `"4.7.2"`）与之区分；引擎模块构建（`custom_modules=` 等）不走 godot-cpp 不传该参数。
 5. **C# 逐块隔离编译**：书稿不同小节重复展示同名 `PlayerController` partial 片段（含各节独立的 `Die()` 示例），因此每个完整类块在独立临时工程编译，避免跨小节合并产生非作者意图的同名冲突。
 6. **GDExtension/模块自定义类**：GDScript 示例中引用尚未编译进引擎的扩展类时，书内用 `ClassDB.instantiate("...")` 或不标静态类型的变量演示运行期实例化，保证脚本在引擎编译门禁中可通过，运行期需先构建加载对应扩展。
 
 ### C++ 头文件清单（`tools/godot_cpp_headers_4.7.txt`）怎么来的
 
-`godot_cpp/classes/*.hpp` 等大量头文件是 **godot-cpp 构建时生成**的，不在 git 源码树里——只拿 `git/trees` 会把本来正确的生成头误判成「不存在」。本清单 = 官方 `godot-cpp` 静态头（清单文件头注释记录了核对时的 `master` 提交 SHA）+ 按官方 `binding_generator.py` 的 `camel_to_snake` 与 `_get_file_list` 规则从 `gdextension/extension_api-4-7.json` 计算的生成头（含 `ClassDB` → `classdb_singleton.hpp`、`native_structures` 去掉 `ObjectID` 等细节）合并而成，离线可校验，CI 不需要访问 GitHub API 拉目录树。
+`godot_cpp/classes/*.hpp` 等大量头文件是 **godot-cpp 构建时生成**的，不在 git 源码树里——只拿 `git/trees` 会把本来正确的生成头误判成「不存在」。本清单 = 官方 `godot-cpp` 固定 tag **`10.0.1-stable`**（commit `7d69bf214ce5f4bd2a75ce9047f606bdd536e679`，与 `master` 该提交同点，清单文件头注释已记录 tag 与 commit）下静态头 + 按该 tag 官方 `binding_generator.py` 的 `camel_to_snake` 与 `_get_file_list` 规则从该 tag `gdextension/extension_api-4-7.json` 计算的生成头（含 `ClassDB` → `classdb_singleton.hpp`、`native_structures` 去掉 `ObjectID` 等细节）合并而成，离线可校验，CI 不需要访问 GitHub API 拉目录树。
 
 ---
 
@@ -119,8 +119,8 @@ python tools/check_gdscript_syntax.py --selftest
 
 `tools/godot_api_index.json` 由 `tools/fetch_godot_api.py` 生成：
 
-1. 列出 `godotengine/godot@4.7.2-stable` 下全部类参考 XML 清单（**1,078** 条路径：官方目录树汇总，落盘缓存 `.audit-tmp/classxml/<tag>.paths.json` 按 tag 隔离），实际收录构建出 **`1,077`** 个有效类条目（`class_count` 字段与 `classes` 字典长度均为 1077）。
-2. 下载的每个 XML 都用 `xml.etree.ElementTree.fromstring` 解析并检查根标签为 `<class>`；不完整 XML（截断/坏字节）判定为下载失败并重试，不把半截文件写进缓存冒充成功。清单文件若 JSON 解析失败、截断或条目数 `< 500` 拒绝当作有效清单缓存。
+1. 列出 `godotengine/godot@4.7.2-stable` 下全部类参考 XML 清单（**1,078** 条路径：官方目录树汇总，落盘缓存 `.audit-tmp/classxml/<tag>.paths.json` 按 tag 隔离）。其中 `@GlobalScope` 与 `@GDScript` 两个伪类文档的 `m`/`c`/`e` 合并进索引顶层 `global` 条目（`ApiIndex.builtins` 自动并入 `global.m`，含 `print_debug`、`get_stack`、`is_instance_of`、`type_exists` 等全局函数），`classes` 只保留 **1,076** 个真实类（`class_count = 1076`，不含任何 `@` 开头键）。
+2. 下载与缓存命中的每个 XML 都必须能被 `ElementTree` 解析且根标签为 `<class>` 且 `name` 非空（坏缓存视为未命中重下，合法下载先写随机临时文件再 `os.replace`）。清单缓存（`.paths.json`）命中前与 `build_index(paths=None)` 读清单时都强制校验：JSON 可解析、为列表、每项为符合目录规则的 `.xml` 路径、无重复路径且条数 `>= 500`；`list_paths` 遇坏清单缓存视为未命中联网重拉并用随机临时文件 + `os.replace` 原子重写；`build_index` 遇坏清单抛 `RuntimeError` 且绝不覆盖原索引。显式传 `paths=[...]` 的小列表仅作自检/受控调用入口，同样要求非空、无重复。
 3. 下载结束后若失败数 `bad > 0`，直接返回退出码 `2` **不重建索引**，保留原有好索引。
 4. `build_index(tag, ...)` 只按官方清单逐个构建：清单内 XML 缺失、XML 损坏或出现重复类名立即抛错，**绝不覆盖原索引文件**；全部成功后写临时文件再 `os.replace` **原子替换**，统一 LF 行尾写出。
 5. 属性 `<member>` 的 `getter`/`setter` 名称也纳入类的方法表 `m`（这样 `ENetMultiplayerPeer.get_host` 等属性访问器能被识别，同时 `Curve.get_point_count` 等真实方法正确收录）。
@@ -133,7 +133,7 @@ python tools/check_gdscript_syntax.py --selftest
 python tools/fetch_godot_api.py                   # 默认 tag 4.7.2-stable，完整下载并原子建索引
 python tools/fetch_godot_api.py --tag 4.6-stable  # 指定其它官方 tag（换基线时）
 python tools/fetch_godot_api.py --index-only      # 只按本地已下载缓存 XML 离线建索引
-python tools/fetch_godot_api.py --selftest        # 跑完整性/原子性自检（当前 6/6）
+python tools/fetch_godot_api.py --selftest        # 跑完整性/原子性自检（当前 13/13）
 ```
 
 ---
@@ -142,9 +142,9 @@ python tools/fetch_godot_api.py --selftest        # 跑完整性/原子性自检
 
 判据必须先用「已知会错的正例」与「绝不能误报的负例」自证有牙，且自检一律使用**空白名单**（避免白名单把自检正例放行）：
 
-- `python tools/verify_book.py --selftest`：当前 **116 / 116** 通过。覆盖 API 历史 P0（`LOD3D`、`shadow_max_distance`、`bake_mode`、类型不匹配、`.empty()`、参数/返回值类型标注、`self` 成员、跨函数局部变量类型隔离与作用域恢复、三引号字符串泄漏、`C#` 方法核对、GDShader 内建变量与全局变量等）+ `syntax` 25 条 + `structure` 28 条 + `stats` 17 条 + 版本/前置知识/基线 11 条 + 白名单作用域 4 条。
-- `python tools/fetch_godot_api.py --selftest`：**6 / 6** 通过（坏 XML 拒绝、缺文件拒绝且不覆盖原索引、`<member>` 访问器入 `m` 等）。
-- `python tools/check_gdscript_syntax.py --selftest`：**15 / 15** 通过（脚本级识别排除内层缩进 extends 与三引号字符串、`wrap_fragment` 两类包装、错误输出判据含 `shader rc=0` 回归保护、GDShader 源码提取排除纯 GLSL 与注释干扰、C++ 头匹配与行号、C# 分类排除 Unity 与非类片段）。
+- `python tools/verify_book.py --selftest`：当前 **130 / 130** 通过。覆盖 API 历史 P0（`LOD3D`、`shadow_max_distance`、`bake_mode`、类型不匹配、`.empty()`、参数/返回值类型标注、`self` 成员、跨函数局部变量类型隔离与作用域恢复、三引号字符串泄漏、`C#` 方法核对、GDShader 内建变量与全局变量等）+ `syntax` 25 条 + `structure` 28 条 + `stats` 17 条 + 版本/前置知识/基线 11 条 + 白名单作用域 4 条 + 终审新增 14 条（C/C++/C# 注释与字符串剥离后核对、注释/字符串假 `class_name` 不污染 `user_classes`、`--rules` 参数校验）。
+- `python tools/fetch_godot_api.py --selftest`：**13 / 13** 通过（getter/setter 入 `m`、坏 XML/缺文件拒绝且不覆盖原索引、坏 JSON 或 1 条短 manifest 拒绝、坏清单缓存触发联网重拉并原子重写、坏 XML 缓存重下且好缓存命中复用、`@GDScript`/`@GlobalScope` 合并进 `global` 等）。
+- `python tools/check_gdscript_syntax.py --selftest`：**22 / 22** 通过（脚本级识别排除内层缩进 extends 与三引号字符串、`wrap_fragment` 两类包装、错误输出判据含 `shader rc=0` 回归保护、GDShader 源码提取排除纯 GLSL 与注释干扰、C++ 头匹配与行号、C# 分类排除 Unity 与非类片段，以及终审新增 7 条：C# 注释/字符串里 MonoBehaviour 与 using 不误判 Unity、tab 分隔 `class` 仍入选、`--strict` 空目标保护、`--import` 非零抛 `RuntimeError`）。
 
 此外 `task` 级的端到端验证还包含在临时夹具目录上调用真实 Godot/dotnet 的 CLI 测试：故意放入信号名拼错、类型赋值错、调用不存在方法、坏着色器、错 C++ 头、错 C# 方法时 `--strict` 必须返回非零退出码，缺二进制时返回 `2`。
 
@@ -159,7 +159,7 @@ rule|精确token@文件名.md|依据理由
 ```
 
 - **`@文件名` 强制限定**：代码层 `allows(rule, token, filename)` **只查** `rule|token@当前文件名` 键——即使有人写了一条不带 `@文件名` 的全局条目，也不会生效（`--selftest` 有专门用例拦截无 `@file` 放行与空文件名匹配）。成员级 token 必须写精确 `Class.member`，不允许裸成员名跨类通配。
-- 当前文件共 **190** 条有效条目，**190 条全部带 `@文件名`**。
+- 当前文件共 **186** 条有效条目，**186 条全部带 `@文件名`**（`unknown_class` 123 条、`unknown_member` 63 条）。
 - 只允许收**已逐行核实的内容性提及**，典型类别：
   - 正文明确写「引擎/本版本没有这个 API 或类」的**反例说明**（如某句专门指出 `X` 不存在）。
   - 引擎 C++ 内部未导出到脚本层的类型/符号说明（正文解释实现机制）。
@@ -176,7 +176,7 @@ rule|精确token@文件名.md|依据理由
 3. 网络拉取不稳定时可用 `git clone --depth 1 --filter=blob:none --sparse` 稀疏取官方 XML，再核对与 CDN 版一致后离线 `--index-only` 重建；始终依赖脚本内建的 `bad == 0`、XML 完整性校验与 `os.replace` 原子写入。
 4. 换基线后顺序执行：
    - `python tools/fetch_godot_api.py --selftest`
-   - 重建索引（确认 `bad == 0`、`class_count` 合理）
+   - 重建索引（确认 `bad == 0`、`class_count` 等于去除 `@` 伪类后的真类数）
    - `python tools/verify_book.py --selftest`（阳性对照在新基线仍成立；若某「不存在」正例在新基线已存在，先核对官方 XML 后更新自检用例并记录理由）
    - 全量 `--strict` 修书 → 重对账并精简白名单（进基线的条目立即删）
    - 用对应版本的真实 Godot 二进制跑 `check_gdscript_syntax.py` 全模式 `--strict`（Godot 二进制版本、`tools/godot_api_index.json` 版本、C# `Godot.NET.Sdk` 版本与 CI 下载版本保持同步；C# 版本对应在 `check_gdscript_syntax.py` 的 `CS_SDK_VERSION` 常量，头快照 `godot_cpp_headers_4.7.txt` 也要按新基线重新生成）。

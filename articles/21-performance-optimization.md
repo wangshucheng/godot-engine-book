@@ -665,7 +665,7 @@ img.compress(Image.COMPRESS_BPTC, 0.9)
 | 粒子铺满屏幕 | 同上 | 降粒子数、降屏幕覆盖、减通道 |
 | UI 大量叠层 | 2D 的 overdraw | 合并 UI 层、减少全屏半透明遮罩 |
 
-> 调试方法见第 22 篇《渲染调试工具》（`Viewport.DebugDraw` 全 27 项）。
+> 调试方法见第 22 篇《渲染调试工具》（`Viewport.DebugDraw` 在 4.3–4.6 为 27 项，自 4.7 起新增 2 项区域光调试共 29 项；本书基线 4.7.2 为 29 项）。
 
 ### 4.3 后处理
 
@@ -948,7 +948,7 @@ func _write_report() -> void:
 **第 22 篇：渲染调试工具**
 
 - 渲染 Debug 开关：碰撞体、导航网格
-- Viewport 可视化：`Viewport.DebugDraw` 全 27 项
+- Viewport 可视化：`Viewport.DebugDraw` 共 29 项（4.3–4.6 为 27 项，含 4.7 新增的 2 项区域光调试）
 - 性能监控：Performance 监视器与渲染统计
 - Vulkan 验证层与 GPU 帧分析（RenderDoc / apitrace / Nsight）
 

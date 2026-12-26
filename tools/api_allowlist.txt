@@ -5,7 +5,7 @@
 # 2. 只允许「书里有意提及」的符号：正文明确说明不存在的反例、C++ 内部未导出符号说明等已逐行核实情形。
 # 3. 代码块里调用的不存在引擎 API 不允许靠白名单掩盖；写错就改代码。符号进入基线官方索引后必须删除对应条目。
 
-## unknown_class（124 条，全部按文件限定）
+## unknown_class（123 条，全部按文件限定）
 unknown_class|AdvancedEnemy@55-gdscript-advanced.md|书稿示例类
 unknown_class|AnimationBlend@39-animation-blending.md|行文简写
 unknown_class|AnimationMask@39-animation-blending.md|Unity 概念，书里明确写 4.x 没有该类
@@ -31,7 +31,6 @@ unknown_class|ComputeShader@42-particle-system.md|Godot 4 没有该资源类，�
 unknown_class|CustomControl@66-editor-extension-templates.md|书稿示例类
 unknown_class|DampedSpringJoint3D@27-joints-and-constraints.md|4.x 只有 2D 版，书里明确写「3D 没有」
 unknown_class|DebugDraw@22-rendering-debug-tools.md|Viewport.DebugDraw 枚举的行文简写
-unknown_class|DebugDraw@43-animation-state-machine.md|Viewport.DebugDraw 枚举的行文简写
 unknown_class|EditorExtension@63-editor-advanced-features.md|虚构类，书里明确写「不存在」
 unknown_class|EditorFileSystemPlugin@58-plugin-development.md|4.x 没有该类
 unknown_class|EditorResourcePreviewPlugin@58-plugin-development.md|4.x 没有该类
@@ -131,14 +130,12 @@ unknown_class|PerformanceProfiler@63-editor-advanced-features.md|正文「虚构
 unknown_class|PerformanceProfiler@64-editor-performance-tuning.md|正文两处明确写「引擎没有 PerformanceProfiler 这个类」的反例
 unknown_class|AnimationController@37-animation-system-basics.md|正文命名提示明确说明引擎无此类并解释改名原因
 
-## unknown_member（66 条，全部按文件限定）
+## unknown_member（63 条，全部按文件限定）
 unknown_member|AudioServer.set_hrtf_enabled@59-3d-audio-and-dynamic-audio.md|4.7.2 不存在，书里明确写「不存在」
-unknown_member|Control.print_debug@67-editor-extension-best-practices.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
 unknown_member|Control.update@62-audio-analysis-and-voice.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
 unknown_member|EditorPlugin._on_action@67-editor-extension-best-practices.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
 unknown_member|EditorPlugin.add_custom_control@66-editor-extension-templates.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
 unknown_member|EditorPlugin.get_plugin_name@58-plugin-development.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|EditorPlugin.print_debug@67-editor-extension-best-practices.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
 unknown_member|EditorScript._data_export@65-editor-automation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
 unknown_member|EditorScript._prefab_generation@65-editor-automation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
 unknown_member|GPUParticles3D.COLLISION_HIDE_ON_CONTACT@20-particle-rendering.md|该常量属于 ParticleProcessMaterial，书里作为反例
@@ -175,7 +172,6 @@ unknown_member|Node3D.update_density@29-fluid-simulation.md|书稿示例片段�
 unknown_member|ParticleProcessMaterial.EMISSION_SHAPE_*@20-particle-rendering.md|行文简写，指 EMISSION_SHAPE_* 系列枚举值
 unknown_member|RefCounted._dangerous_operation@67-editor-extension-best-practices.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
 unknown_member|RefCounted._do_operation@67-editor-extension-best-practices.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|RefCounted.get_stack@67-editor-extension-best-practices.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
 unknown_member|ResourceLoader.unload@56-resource-system.md|4.x 没有该方法，书里明确写「没有」
 unknown_member|ResourceLoader.unload@appendix-d-performance-checklist.md|4.x 没有该方法，书里明确写「没有」
 unknown_member|RigidBody3D.CCD_MODE_CAST_RAY@24-rigid-body-physics.md|4.x 无 CCD_MODE_* 枚举

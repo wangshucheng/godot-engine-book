@@ -1097,10 +1097,10 @@ void WaveEmitterEditorPlugin::_exit_tree() {
 
 ```bash
 # Debug 构建：带调试符号、无优化，对应引擎的 template_debug
-scons platform=windows target=template_debug dev_build=yes
+scons platform=windows target=template_debug dev_build=yes api_version=4.7
 
 # Release 构建：优化，对应 template_release
-scons platform=windows target=template_release
+scons platform=windows target=template_release api_version=4.7
 ```
 
 `dev_build=yes` 进一步开启 godot-cpp 的调试检查（如绑定一致性断言），开发期建议常开。注意 `.gdextension` 文件中 `debug`/`release` 键与构建产物的对应关系必须一致——编辑器以 debug 配置运行时加载 `*.debug.*` 条目。
@@ -1174,23 +1174,23 @@ void WaveEmitter::apply_preset_to(WaveEmitter *p_target) {
 │  iOS       │ .xcframework        │ .xcframework        │         │
 │            └─────────────────────┴─────────────────────┘         │
 │                                                                  │
-│  godot-cpp 版本必须与目标 Godot 小版本分支匹配（4.1 / 4.2 ...）  │
+│ 绑定库用 godot-cpp 固定 tag 锁定，目标小版本由构建参数指定            │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-各平台构建命令：
+各平台构建命令（以下均在已按固定 tag `10.0.1-stable` 锁定 godot-cpp 的扩展目录执行，`api_version=4.7` 指定面向 Godot 4.7 的 API）：
 
 ```bash
 # Windows（在装了 MSVC 或 MinGW 的机器上）
-scons platform=windows target=template_debug arch=x86_64
-scons platform=windows target=template_release arch=x86_64
+scons platform=windows target=template_debug arch=x86_64 api_version=4.7
+scons platform=windows target=template_release arch=x86_64 api_version=4.7
 
 # Linux
-scons platform=linux target=template_release arch=x86_64
+scons platform=linux target=template_release arch=x86_64 api_version=4.7
 
 # macOS：分别构建两个架构，再合成 universal
-scons platform=macos target=template_release arch=arm64
-scons platform=macos target=template_release arch=x86_64
+scons platform=macos target=template_release arch=arm64 api_version=4.7
+scons platform=macos target=template_release arch=x86_64 api_version=4.7
 # godot-cpp 的 SConstruct 通常直接支持 universal 框架打包，
 # 或用 lipo 手动合成后放进 .framework 目录结构
 ```
@@ -1238,7 +1238,7 @@ macos.release          = "res://addons/wave/bin/libwave.macos.template_release.f
 
 要点：
 
-- `compatibility_minimum` 声明的是扩展对**运行引擎的最低兼容版本下限**，引擎版本低于它时直接拒绝加载（版本不兼容可能引发崩溃，不如优雅拒绝）。GDExtension 的兼容承诺是**向后兼容**：针对较早小版本构建的扩展可在较晚小版本运行，反之不行。它和「本书核对基线」相关但不等同——`compatibility_minimum` 约束的是用户引擎的最低版本，本书基线 4.7.2 是我们编写与核对示例的版本。本例用 4.7.2 基线对应的 godot-cpp 构建，所以这里写 `"4.7.2"`——若用 4.7 分支 godot-cpp 构建却声明兼容 `"4.1"`，等于对 4.1 引擎谎报了自己的 ABI 边界。
+- `compatibility_minimum` 声明的是扩展对**运行引擎的最低兼容版本下限**，引擎版本低于它时直接拒绝加载（版本不兼容可能引发崩溃，不如优雅拒绝）。GDExtension 的兼容承诺是**向后兼容**：针对较早小版本构建的扩展可在较晚小版本运行，反之不行。注意区分三个口径：`compatibility_minimum` 约束用户引擎的最低运行版本；本书基线 **4.7.2** 是我们编写与核对示例的固定版本；godot-cpp v10 构建参数 `api_version`（两段小版本如 `"4.7"`）指定生成哪一版 API 的绑定。本例用 godot-cpp tag `10.0.1-stable` 并以 `api_version=4.7` 构建，在 4.7.2 基线上核对，所以运行下限写 `"4.7.2"`——若构建目标明明是 4.7 却声明兼容 `"4.1"`，等于对 4.1 引擎谎报了自己的 ABI 边界；只有确实只用 4.3 的 API 并把构建目标设为 `api_version=4.3` 时，才可把运行下限调低到 4.3。
 - 键的格式为 `<platform>.<target_feature>[.<arch>]`。`target_feature` 是构建类型标识，取值含 `editor` / `template_debug` / `template_release`；实际项目里最常见的是两个简写 `debug`（对应 `template_debug` / `editor` 构建）与 `release`（对应 `template_release` 构建），godot-cpp 官方示例的 `my_test.gdextension` 用的就是 `macos.debug` / `windows.release.x86_64` 这种写法。`arch` 段可选，macOS 因使用 universal 二进制通常不写架构段。
 - 引擎判定键的方式：把键按 `.` 拆成若干段，每一段都必须命中当前环境的特性标签（`OS::has_feature()`），全部命中才选这条；多条命中时取**标签段数最多**的一条。按 Godot 4.7.2 `core/os/os.cpp` 的实现：`editor` → 编辑器构建，`template` / `template_debug` / `template_release` → 导出模板构建，`debug` → 带 `DEBUG_ENABLED` 的构建，`release` → 发布模板构建。
 - macOS 的值指向的是 **`.framework` 包目录本身**（不是包内的动态库）：包内还必须有与包名同名的动态库、`Info.plist` 与 `Resources/` 目录，缺一就不是合法的 macOS bundle（详见第 72 篇 3.5 节的打包步骤）。
@@ -1283,8 +1283,8 @@ jobs:
 
       - name: 构建（debug + release）
         run: |
-          scons platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_debug
-          scons platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_release
+          scons platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_debug api_version=4.7
+          scons platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_release api_version=4.7
 
       - name: 上传产物
         uses: actions/upload-artifact@v4

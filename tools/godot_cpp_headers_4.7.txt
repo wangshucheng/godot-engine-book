@@ -1,6 +1,6 @@
 # Godot 4.7 官方 godot-cpp 可用头文件清单（供 tools/check_gdscript_syntax.py --cpp-headers 离线校验）
-# 来源1：godotengine/godot-cpp 仓库 include/godot_cpp/ 下静态头文件（master 提交 7d69bf214ce5f4bd2a75ce9047f606bdd536e679）
-# 来源2：按官方 binding_generator.py 的 _get_file_list 与 camel_to_snake 规则，从 gdextension/extension_api-4-7.json
+# 来源1：godotengine/godot-cpp 固定 tag 10.0.1-stable（commit 7d69bf214ce5f4bd2a75ce9047f606bdd536e679）下 include/godot_cpp/ 静态头文件
+# 来源2：按该 tag 官方 tools/binding_generator.py 的 _get_file_list 与 camel_to_snake 规则，从该 tag gdextension/extension_api-4-7.json
 #        计算的生成头文件（classes/<snake>.hpp、variant/<snake>.hpp、core/version.hpp 等）；ClassDB 生成名为 classdb_singleton.hpp。
 # 条目总数：1150
 godot_cpp/classes/a_star2d.hpp

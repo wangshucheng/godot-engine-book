@@ -18,7 +18,7 @@
     stats      README / 封面 / 68 / 自报字数尾注的统计读数是否与书稿实测一致
     perf       性能数字是否带测试条件或「示意数据」标注
 
-退出码: 0 = 全通过；1 = 有 error 级问题（或 --strict 下有 warning）；2 = 门禁自身出错。
+退出码: 0 = 全通过；1 = 有 error 级问题（或 --strict 下有 warning）；2 = 门禁自身出错或 --rules 参数错误。
 """
 from __future__ import annotations
 
@@ -305,6 +305,93 @@ def strip_code_keep_strings(code: str) -> str:
 
 def strip_strings_and_comments(line: str) -> str:
     return strip_strings(strip_comment(line))
+
+
+def strip_c_family(code: str) -> str:
+    """剥 C/C++/C# 的 //、/* */ 注释与普通/verbatim/字符字面量，保留换行与列宽。"""
+    out = []
+    i, n = 0, len(code)
+    while i < n:
+        ch = code[i]
+        nxt = code[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            out.extend("  ")
+            i += 2
+            while i < n and code[i] != "\n":
+                out.append(" ")
+                i += 1
+        elif ch == "/" and nxt == "*":
+            out.extend("  ")
+            i += 2
+            while i < n:
+                if code[i] == "*" and i + 1 < n and code[i + 1] == "/":
+                    out.extend("  ")
+                    i += 2
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch in "@$" and nxt in "@$" and i + 2 < n and code[i + 2] == '"':
+            out.extend("   ")
+            i += 3
+            while i < n:
+                if code[i] == '"' and i + 1 < n and code[i + 1] == '"':
+                    out.extend("  ")
+                    i += 2
+                    continue
+                if code[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch == "@" and nxt == '"':
+            out.extend("  ")
+            i += 2
+            while i < n:
+                if code[i] == '"' and i + 1 < n and code[i + 1] == '"':
+                    out.extend("  ")
+                    i += 2
+                    continue
+                if code[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch == '"':
+            out.append(" ")
+            i += 1
+            while i < n:
+                if code[i] == "\\" and i + 1 < n:
+                    out.append(" ")
+                    out.append("\n" if code[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                if code[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch == "'":
+            out.append(" ")
+            i += 1
+            while i < n:
+                if code[i] == "\\" and i + 1 < n:
+                    out.append(" ")
+                    out.append("\n" if code[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                if code[i] == "'":
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
 
 
 @dataclass
@@ -939,14 +1026,13 @@ class ApiChecker:
         cpp_custom_names = set()
         for _, text in articles:
             for lang, code, _ in split_blocks(text):
-                for m in re.finditer(r"\bclass_name\s+([A-Za-z_]\w*)", code):
-                    extra_custom_names.add(m.group(1))
                 if lang == "gdscript":
                     clean = strip_code(code)
                     m_cn = re.search(r"^class_name\s+([A-Za-z_]\w*)", clean, re.M)
                     if not m_cn:
                         continue
                     cname = m_cn.group(1)
+                    extra_custom_names.add(cname)
                     m_ex = re.search(r"^extends\s+([A-Za-z_]\w*)", clean, re.M)
                     base = m_ex.group(1) if m_ex else "RefCounted"
                     members = set()
@@ -981,7 +1067,7 @@ class ApiChecker:
                     else:
                         self.custom_classes[cname] = {"base": base, "members": members}
                 elif lang == "cpp":
-                    clean_cpp = strip_code(code)
+                    clean_cpp = strip_c_family(code)
                     for m in re.finditer(r"\bGDCLASS\(\s*([A-Za-z_]\w*)", clean_cpp):
                         cpp_custom_names.add(m.group(1))
                     for m in re.finditer(r"\bclass\s+([A-Z][A-Za-z0-9_]*)\s*(?::[^\{;]+)?\{", clean_cpp):
@@ -1398,8 +1484,8 @@ class ApiChecker:
     def check_csharp(self, name, code, start_line, scope: Scope):
         cs_types = {}
         keywords = {"Return", "New", "Class", "Public", "Private", "Static", "Using", "Namespace"}
-        for raw in code.split("\n"):
-            line = strip_strings_and_comments(raw)
+        clean_cs = strip_c_family(code)
+        for line in clean_cs.split("\n"):
             for m in re.finditer(r"\bvar\s+([A-Za-z_]\w*)\s*=\s*new\s+([A-Z][A-Za-z0-9]*)\s*\(", line):
                 if self.ix.has_class(m.group(2)):
                     cs_types[m.group(1)] = m.group(2)
@@ -1408,9 +1494,8 @@ class ApiChecker:
                 if tp not in keywords and self.ix.has_class(tp):
                     cs_types[vn] = tp
 
-        for offset, raw in enumerate(code.split("\n")):
+        for offset, line in enumerate(clean_cs.split("\n")):
             line_no = start_line + 1 + offset
-            line = strip_strings_and_comments(raw)
             for m in re.finditer(r"\bGodot\.([A-Z][A-Za-z0-9]*)", line):
                 cls = m.group(1)
                 if not self.ix.has_class(cls):
@@ -1437,7 +1522,7 @@ class ApiChecker:
 
     # -- C++ ---------------------------------------------------------------- #
     def check_cpp(self, name, code, start_line, scope: Scope):
-        clean_cpp = strip_code(code)
+        clean_cpp = strip_c_family(code)
         local_names = set()
         for m in re.finditer(r"\bGDCLASS\(\s*([A-Za-z_]\w*)", clean_cpp):
             local_names.add(m.group(1))
@@ -2581,10 +2666,128 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
         else:
             print("[ ok ] " + desc)
 
-    total_checks = len(SELFTEST_CASES) + len(extra_cases) + len(extra_ml) + len(allow_cases) + len(syntax_self_cases) + len(struct_self_cases) + len(stats_self_cases) + len(t9_self_cases)
+    # Task Final 新增判据自检（评审修复项）
+    extra_final_cases = []
+
+    def _prepass_clean_names():
+        c_local = ApiChecker(index, empty_allow, Book())
+        c_local.prepass([
+            ("a.md", '```gdscript\nextends Node\n# class_name FakeFromCommentZ\nvar s := "class_name FakeFromStrZ"\n```\n'),
+            ("b.md", '```gdscript\nclass_name RealCustomClassZ\nextends Node\n```\n'),
+        ])
+        return c_local.user_classes
+
+    try:
+        u_names = _prepass_clean_names()
+        extra_final_cases.append(("prepass 忽略注释与字符串里的假 class_name",
+                                  "FakeFromCommentZ" not in u_names and "FakeFromStrZ" not in u_names and "RealCustomClassZ" in u_names, True))
+    except Exception:
+        extra_final_cases.append(("prepass 忽略注释与字符串里的假 class_name", False, True))
+
+    def _run_api_on_blocks(articles_txt):
+        b_local = Book()
+        c_local = ApiChecker(index, empty_allow, b_local)
+        c_local.prepass(articles_txt)
+        for nm, tx in articles_txt:
+            c_local.check_file(nm, tx)
+        return [f for f in b_local.finding_list if f.rule == "unknown_class"]
+
+    try:
+        hits_ext = _run_api_on_blocks([
+            ("a.md", '```gdscript\nextends Node\n# class_name FakeFromCommentZ\n```\n'),
+            ("b.md", '```gdscript\nvar x: FakeFromCommentZ = null\n```\n'),
+        ])
+        extra_final_cases.append(("注释里提过的类名在另一文件类型标注仍按未知类报错", len(hits_ext) >= 1, True))
+    except Exception:
+        extra_final_cases.append(("注释里提过的类名在另一文件类型标注仍按未知类报错", False, True))
+
+    def _cpp_hits(code):
+        b_local = Book()
+        c_local = ApiChecker(index, empty_allow, b_local)
+        c_local.prepass([])
+        sc = build_scope([("cpp", code, 1)])
+        c_local.check_cpp("cpp_self.md", code, 1, sc)
+        return [f for f in b_local.finding_list if f.rule == "unknown_class"]
+
+    try:
+        extra_final_cases.append(("C++ // 行注释里的 godot:: 假类名不报 unknown_class",
+                                  len(_cpp_hits("// godot::FakeCppInLineComment\nint x = 0;\n")) == 0, True))
+        extra_final_cases.append(("C++ /* */ 块注释里的 godot:: 假类名不报 unknown_class",
+                                  len(_cpp_hits("/* godot::FakeCppInBlockComment */\nint x = 0;\n")) == 0, True))
+        extra_final_cases.append(("C++ 真实代码里的 godot:: 假类名仍报 unknown_class",
+                                  len(_cpp_hits("godot::FakeCppRealCodeType z;\n")) >= 1, True))
+        extra_final_cases.append(("C++ 行字符串字面量里含 // 不把后续代码误当注释截断",
+                                  len(_cpp_hits('const char* u = "http://example"; godot::FakeAfterStringType w;\n')) >= 1, True))
+    except Exception:
+        extra_final_cases.append(("C++ 注释/字符串剥离自检可执行", False, True))
+
+    def _cs_hits(code):
+        b_local = Book()
+        c_local = ApiChecker(index, empty_allow, b_local)
+        c_local.prepass([])
+        sc = build_scope([("csharp", code, 1)])
+        c_local.check_csharp("cs_self.md", code, 1, sc)
+        return [f for f in b_local.finding_list if f.rule == "unknown_member"]
+
+    try:
+        extra_final_cases.append(("C# 注释里调不存在方法不报 unknown_member",
+                                  len(_cs_hits("// var l = new DirectionalLight3D();\n// l.NoSuchCsInComment();\nclass P : Node { }\n")) == 0, True))
+        extra_final_cases.append(("C# 字符串里调不存在方法文本不泄漏报错",
+                                  len(_cs_hits('class P : Node { string s = "l.NoSuchCsInString()"; }\n')) == 0, True))
+        extra_final_cases.append(("C# 真实代码调不存在方法仍报 unknown_member",
+                                  len(_cs_hits("class P : Node { void M() { var l = new DirectionalLight3D(); l.NoSuchCsRealCode(); } }\n")) >= 1, True))
+    except Exception:
+        extra_final_cases.append(("C# 注释/字符串剥离自检可执行", False, True))
+
+    def _rules_ok(arg, expected):
+        try:
+            return parse_rules_arg(arg) == expected
+        except Exception:
+            return False
+
+    def _rules_raises(arg):
+        try:
+            parse_rules_arg(arg)
+            return False
+        except ValueError:
+            return True
+        except Exception:
+            return False
+
+    extra_final_cases.append(("--rules 合法列表解析正确", _rules_ok("api, syntax", {"api", "syntax"}), True))
+    extra_final_cases.append(("--rules all 返回全部 5 组规则", _rules_ok("all", {"structure", "syntax", "api", "stats", "perf"}), True))
+    extra_final_cases.append(("--rules 拼错规则名抛 ValueError", _rules_raises("not_a_rule"), True))
+    extra_final_cases.append(("--rules 空串或空白列表抛 ValueError", _rules_raises("  ,  "), True))
+    extra_final_cases.append(("--rules 部分正确部分拼错仍拒绝", _rules_raises("api,not_a_rule"), True))
+
+    for desc, got, exp in extra_final_cases:
+        if got == exp:
+            print("[ ok ] " + desc)
+        else:
+            print("[FAIL] Final 自检: " + desc)
+            failures += 1
+
+    total_checks = len(SELFTEST_CASES) + len(extra_cases) + len(extra_ml) + len(allow_cases) + len(syntax_self_cases) + len(struct_self_cases) + len(stats_self_cases) + len(t9_self_cases) + len(extra_final_cases)
 
     print(f"\n自检: {total_checks - failures}/{total_checks} 通过")
     return 1 if failures else 0
+
+
+VALID_RULES = frozenset({"structure", "syntax", "api", "stats", "perf"})
+
+
+def parse_rules_arg(arg: str) -> set:
+    if not isinstance(arg, str):
+        raise ValueError("--rules 参数必须是字符串")
+    if arg.strip() == "all":
+        return set(VALID_RULES)
+    parts = [p.strip() for p in arg.split(",") if p.strip()]
+    if not parts:
+        raise ValueError("--rules 不能为空（可选 all 或 structure,syntax,api,stats,perf 的逗号分隔组合）")
+    unknown = sorted(set(parts) - VALID_RULES)
+    if unknown:
+        raise ValueError(f"--rules 含未知规则组 {unknown}（可选 all 或 {sorted(VALID_RULES)}）")
+    return set(parts)
 
 
 # --------------------------------------------------------------------------- #
@@ -2619,9 +2822,11 @@ def main() -> int:
     if args.selftest:
         return run_selftest(index, allow)
 
-    rules = {"structure", "syntax", "api", "stats", "perf"} if args.rules == "all" else set(
-        r.strip() for r in args.rules.split(",")
-    )
+    try:
+        rules = parse_rules_arg(args.rules)
+    except ValueError as exc:
+        print(f"--rules 参数错误：{exc}", file=sys.stderr)
+        return 2
     articles = read_articles(ARTICLES)
     book = Book()
     stats = None

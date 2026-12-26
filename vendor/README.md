@@ -23,6 +23,14 @@
 
 ## 许可证与维护
 
-- `docsify` / `prismjs` / `docsify-pagination`：MIT 许可证。
-- `docsify-count`：上游包内声明见原仓库（保留上游 `dist` 原文件未改逻辑（本地存放路径避开仓库 `.gitignore` 的 `dist/` 忽略规则，确保全部被 git 跟踪））。
-- 升级任一 vendor 文件时必须同时更新上表版本号、`index.html` 对应引用（如有路径变化）以及 `vendor/README.md` 校验说明，并在本地 HTTP 预览中实测封面与文章页。
+以下 4 个上游包均以 **MIT 许可证**发布，对应许可证全文已随仓库本地保存（纯 LF 文本）：
+
+| 包与确切版本 | 许可证 | 版权归属与来源说明 | 本地许可证全文 |
+|--------------|--------|--------------------|----------------|
+| `docsify@4.13.1` | MIT | Copyright (c) Docsify Contributors（取自上游 `package/LICENSE`） | [licenses/docsify-LICENSE.txt](licenses/docsify-LICENSE.txt) |
+| `prismjs@1.30.0` | MIT | Copyright (c) Lea Verou（取自上游 `package/LICENSE`） | [licenses/prismjs-LICENSE.txt](licenses/prismjs-LICENSE.txt) |
+| `docsify-pagination@2.10.1` | MIT | Copyright (c) yelo（取自上游 `package/license`） | [licenses/docsify-pagination-LICENSE.txt](licenses/docsify-pagination-LICENSE.txt) |
+| `docsify-count@1.1.0` | MIT | Copyright (c) 2020 Junking（上游未附 LICENSE 文件；MIT 与作者取自上游 `package.json`，年份 2020 取自上游仓库创建年，文件内已注明依据） | [licenses/docsify-count-LICENSE.txt](licenses/docsify-count-LICENSE.txt) |
+
+- 本地存放路径避开仓库 `.gitignore` 的 `dist/` 忽略规则，所有 vendor 资源文件与许可证全文均被 git 跟踪。
+- 升级任一 vendor 文件时必须同时更新上表版本号、`index.html` 对应引用（如有路径变化）、对应 `vendor/licenses/` 许可证全文以及 `vendor/README.md` 校验说明，并在本地 HTTP 预览中实测封面与文章页。

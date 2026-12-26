@@ -116,7 +116,7 @@ godot --dump-extension-api
 
 官方的长期目标是：**针对较早小版本编译的 GDExtension 可以在较晚的小版本上运行，反之则不行**。例如针对 Godot 4.3 编译的扩展应能在 4.4 中运行，而针对 4.4 编译的扩展不保证能在 4.3 中加载。需要注意的是，官方教程页把 GDExtension 标注为**实验性（experimental）**特性（4.3 版原文：*"GDExtension is currently experimental, which means that we may break compatibility in order to fix major bugs or include critical features"*）——这个标注写在文档页上而不是类参考里（以官方文档为准）：官方保留为修复重大问题而打破兼容的权利，事实上 4.0 与 4.1 之间就发生过一次 ABI 变更。因此实践中应牢记两条规则：
 
-1. **godot-cpp 的分支必须与目标引擎版本匹配**（目标 4.3 就用 `4.3` 分支）；
+1. **godot-cpp 的版本与构建目标 API 必须匹配目标引擎**：自 godot-cpp **v10** 起绑定库独立编号（官方仓库**没有** `4.x` 或 `4.7` 小版本分支），用固定 tag（本书基线 4.7.2 示例用 `10.0.1-stable`）锁定代码，并用 `api_version` 参数指定构建的目标 API 小版本；
 2. 在 `.gdextension` 配置中用 `compatibility_minimum` 声明最低兼容版本（详见第 4 节）。
 
 ### 1.5 动态库加载机制
@@ -184,37 +184,39 @@ gdextension_demo/
 └── src/           # 我们的扩展源码
 ```
 
-用 Git 克隆 godot-cpp，注意分支必须匹配目标引擎版本：
+用 Git 克隆 godot-cpp 时锁定明确的固定 tag。godot-cpp 自 v10（如 `10.0.1-stable`）起独立版本编号，一个 v10 tag 可通过 `api_version` 面向 Godot 4.3 及之后的多个小版本生成绑定，**不再提供按 Godot 小版本命名的分支**。本书固定核对基线为 **Godot 4.7.2**，示例统一使用 tag **`10.0.1-stable`**：
 
 ```bash
 mkdir gdextension_demo
 cd gdextension_demo
 
-# 以 4.x 为例；实际使用时替换为目标版本，如 4.2、4.3
-git clone -b 4.x https://github.com/godotengine/godot-cpp
+# 面向 Godot 4.7.x：检出 godot-cpp 固定 tag 10.0.1-stable
+git clone -b 10.0.1-stable https://github.com/godotengine/godot-cpp
 ```
 
-如果项目本身用 Git 管理，官方建议以 submodule 方式引入：
+如果项目本身用 Git 管理，官方建议以 submodule 方式引入并检出同一 tag：
 
 ```bash
-git submodule add -b 4.x https://github.com/godotengine/godot-cpp
+git submodule add -b 10.0.1-stable https://github.com/godotengine/godot-cpp
 cd godot-cpp
+git checkout 10.0.1-stable
+cd ..
 git submodule update --init
 ```
 
-> **注意**：`master` 分支是开发分支，跟随引擎 `master` 变动，生产项目应使用与目标版本对应的分支。
+> **注意**：`master` 分支是开发分支，跟随引擎 `master` 变动，生产项目不要直接跟踪 `master`；应通过固定 tag（如 `10.0.1-stable`）或子模块提交 SHA 保证构建可复现。
 
 ### 2.3 编译 C++ 绑定
 
-godot-cpp 本身需要先用 SCons 编译成静态库，同时它会根据 `extension_api.json` 生成大量绑定代码：
+godot-cpp 本身需要先用 SCons 编译成静态库，同时它会根据目标 API 的 `extension_api` 元数据生成大量绑定代码。**v10 的 `api_version` 是必填参数**（未传 `custom_api_file` 时缺省会报 `UserError: 'api_version' must be provided`）：
 
 ```bash
 cd godot-cpp
-scons platform=windows    # 替换为 windows / linux / macos
+scons platform=windows api_version=4.7    # api_version 写两段小版本（4.3–4.8），不能写 4.7.2
 cd ..
 ```
 
-如需为新版本引擎生成绑定，先执行 `godot --dump-extension-api`，把生成的 `extension_api.json` 复制到项目目录，然后加上 `custom_api_file` 参数：
+`api_version` 的可选值是 `"4.3"`、`"4.4"`、`"4.5"`、`"4.6"`、`"4.7"`、`"4.8"`（均为两段小版本号），决定生成哪一版 API 的绑定；而 `.gdextension` 里的 `compatibility_minimum` 是运行引擎的最低版本门槛（可带补丁号，本例写 `"4.7.2"`），两者不是同一个参数。若要使用引擎自己导出的更新元数据，先执行 `godot --dump-extension-api`，把生成的 `extension_api.json` 复制到项目目录，然后传 `custom_api_file`（显式指定 `custom_api_file` 时 godot-cpp 直接读取该 JSON，不再要求 `api_version`）：
 
 ```bash
 cd godot-cpp
@@ -234,13 +236,14 @@ godot-cpp 及你的扩展项目共用同一套构建参数，最常用的有：
 | `target` | `editor` `template_debug` `template_release` | 构建类型：编辑器 / 调试导出模板 / 发布导出模板 |
 | `arch` | `x86_64` `x86_32` `arm64` `rv64` `universal` 等 | CPU 架构（多数情况自动检测） |
 | `-jN` | 数字 | 并行编译线程数（默认自动检测 CPU 线程数） |
-| `custom_api_file` | 文件路径 | 自定义 `extension_api.json` |
+| `api_version` | `4.3` `4.4` `4.5` `4.6` `4.7` `4.8` | **godot-cpp v10 必填**（指定 `custom_api_file` 时除外）：构建目标 API 小版本（两段格式） |
+| `custom_api_file` | 文件路径 | 自定义 `extension_api.json`（指定后不再要求 `api_version`） |
 | `debug_symbols` | `yes` / `no` | 是否生成调试符号 |
 
 几点说明：
 
 - **target 的含义**：`editor` 对应在编辑器中运行的构建；`template_debug` 与 `template_release` 对应导出项目时使用的调试 / 发布构建。godot-cpp 默认 target 为 `template_debug`。
-- **发布项目时务必同时构建 release 版本**：`scons platform=<platform> target=template_release`，并在 `.gdextension` 的 `[libraries]` 中登记（见第 4 节）。
+- **发布项目时务必同时构建 release 版本**：`scons platform=<platform> target=template_release api_version=4.7`，并在 `.gdextension` 的 `[libraries]` 中登记（见第 4 节）。
 - 在部分平台 / 版本上可能需要显式加 `arch=x86_64` 或（旧版写法）`bits=64`。
 
 ---
@@ -447,8 +450,8 @@ void initialize_example_module(ModuleInitializationLevel p_level) {
 import os
 import sys
 
-# 引入 godot-cpp 的构建环境（platform/target/arch 等参数全部继承）
-env = SConscript("godot-cpp/SConstruct")
+# 引入 godot-cpp 的构建环境（platform/target/arch 等参数全部继承；api_version 指定默认目标 API）
+env = SConscript("godot-cpp/SConstruct", {"api_version": "4.7"})
 
 # 添加头文件搜索路径与源文件
 env.Append(CPPPATH=["src/"])
@@ -464,10 +467,12 @@ library = env.SharedLibrary(
 Default(library)
 ```
 
+在 `SConstruct` 里把 `{"api_version": "4.7"}` 作为字典传给 `SConscript` 是 godot-cpp 官方 README 推荐写法（对应 godot-cpp `SConstruct` 里的 `Import("api_version")`），可为扩展设定默认目标 API；命令行显式传 `scons api_version=4.7` 会覆盖该默认值。字典值与命令行 `api_version` 一样写两段小版本 `"4.7"`。
+
 然后编译：
 
 ```bash
-scons platform=windows
+scons platform=windows api_version=4.7
 ```
 
 产物会出现在 `demo/bin/` 下，例如 `libgdexample.windows.template_debug.x86_64.dll`。
@@ -487,7 +492,7 @@ scons platform=windows
 entry_symbol = "example_library_init"
 
 ; 最低兼容的 Godot 版本：低于此版本的引擎将拒绝加载本扩展
-compatibility_minimum = "4.3"
+compatibility_minimum = "4.7.2"
 
 ; 允许编辑器在重新编译后自动热重载本扩展（仅 debug 构建有效）
 reloadable = true
@@ -513,7 +518,7 @@ linux.release.x86_64 = "res://bin/libgdexample.linux.template_release.x86_64.so"
 ### 4.1 [configuration]
 
 - **`entry_symbol`**：必填。引擎加载动态库后查找的入口函数名，必须与 `register_types.cpp` 里 `extern "C"` 函数的名字**逐字一致**。
-- **`compatibility_minimum`**：声明扩展兼容的最低引擎版本。引擎版本低于它时直接拒绝加载，避免出现难以排查的 ABI 崩溃。结合第 1.4 节的版本策略，把它设为你编译时使用的 godot-cpp 分支对应版本（第 1.4 节以目标 4.3 为例，故本例写 `"4.3"`；若按本书固定基线 4.7.2 与 godot-cpp 4.7 分支构建，则写 `"4.7.2"`，见第 70 篇示例）。
+- **`compatibility_minimum`**：声明扩展兼容的最低运行引擎版本。引擎版本低于它时直接拒绝加载，避免出现难以排查的 ABI 崩溃。它接受两段或带补丁号的三段版本号；本书示例按固定核对基线写 `"4.7.2"`（要求运行引擎至少为 4.7.2）。再次区分三个概念：本书基线 **4.7.2** 是编写与核对示例的版本；`api_version`（如 `"4.7"`）是构建时选择 API 元数据的小版本；`compatibility_minimum` 是用户机器上的运行加载下限。只有当你刻意只用旧版 API、并把构建 `api_version` 降到 `"4.3"` 时，才应把该运行下限相应调低到 `"4.3"`（详见第 70 篇示例）。
 - **`reloadable`**：设为 `true` 后，编辑器检测到动态库更新会自动卸载旧库、加载新库，开发期不用反复重启编辑器。注意只对 debug（`template_debug` / `editor`）构建有效。
 
 ### 4.2 [libraries]
@@ -819,8 +824,8 @@ GDExtensionBool GDE_EXPORT example_library_init(
 
 ```bash
 # 在扩展根目录（SConstruct 所在目录）执行
-scons platform=windows            # debug 构建，编辑器内开发用
-scons platform=windows target=template_release   # release 构建，导出项目用
+scons platform=windows api_version=4.7            # debug 构建，编辑器内开发用
+scons platform=windows target=template_release api_version=4.7   # release 构建，导出项目用
 ```
 
 由于 `SConstruct` 中用了 `Glob("src/*.cpp")`，新增的源文件会被自动纳入编译。产物输出到 `demo/bin/`，文件名与第 4 节 `.gdextension` 中登记的路径对应即可。
@@ -955,7 +960,7 @@ motion_sprite.position_changed.connect(_on_motion_sprite_position_changed)
 
 1. **GDExtension 是运行时加载的原生扩展机制**，由 `gdextension_interface.h`（C 接口）、`extension_api.json`（API 清单）、`*.gdextension`（加载配置）三部分组成，介于 GDScript 与 C++ 模块之间，兼顾性能与迭代效率。
 2. **C API 桥接是架构基石**：引擎与动态库之间只传递 C 函数指针与不透明句柄，规避了 C++ ABI 不稳定的问题，任何能提供 C FFI 的语言都能写绑定。
-3. **版本兼容有方向性**：针对旧小版本编译的扩展可在新小版本运行，反之不行；godot-cpp 分支必须匹配目标引擎版本，并用 `compatibility_minimum` 兜底。
+3. **版本兼容有方向性**：针对旧小版本编译的扩展可在新小版本运行，反之不行；godot-cpp v10 用固定 tag 锁定代码、用 `api_version` 指定构建目标 API 小版本，并用 `compatibility_minimum` 声明运行引擎最低版本兜底。
 4. **开发四件套固定不变**：继承引擎类 → `GDCLASS` 宏 → `_bind_methods` 登记 → `register_types.cpp` 入口按初始化等级注册；构建用 SCons，产物按 `platform/target/arch` 命名。
 5. **`.gdextension` 文件掌管加载与导出**：`[libraries]` 的键格式 `<platform>.<target_feature>[.<arch>]` 决定各平台加载哪个库，同时保证导出时只打包匹配平台的二进制。
 6. **绑定三件套**：方法用 `ClassDB::bind_method`，属性用「getter/setter + `ADD_PROPERTY`」，信号用「`ADD_SIGNAL` 声明 + `emit_signal` 发射 + `connect`/`Callable` 连接」。
@@ -1013,7 +1018,7 @@ motion_sprite.position_changed.connect(_on_motion_sprite_position_changed)
 ---
 
 *写作时间：2026-08-27*  
-*字数：约 4,900 字（不含代码块）*  
+*字数：约 5,300 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

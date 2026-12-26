@@ -3,7 +3,7 @@
 > **本章导读**：渲染问题 notoriously 难查——「画面不对」可能是剔除、材质、排序、着色器、驱动，
 > 也可能只是「你看的那个视口本来就不渲染这一层」。本章把 Godot 4.x 的调试能力分成三层讲：
 > **开关层**（项目设置 / 命令行参数 / 运行时属性）、
-> **可视化层**（`Viewport.DebugDraw` 的**全 27 项**清单，不只是线框和 Overdraw 四个）、
+> **可视化层**（`Viewport.DebugDraw` 的 **29 项**完整清单（4.3–4.6 为 27 项，自 4.7 起新增 2 项），不只是线框和 Overdraw 四个）、
 > **量化层**（`Performance` 监视器、视口渲染统计、`RenderingServer` 的帧时间接口）。
 > 第四章再补上 GPU 帧分析工具链：C++ 层的 `RenderingServer::get_frame_profile()` 与 `FrameProfileArea`、
 > 编辑器 Visual Profiler、以及 **RenderDoc** / apitrace / Nsight 三类第三方工具的定位与取舍。
@@ -104,7 +104,7 @@ godot --debug-avoidance
 
 ---
 
-## 二、`Viewport.DebugDraw`：全 27 项清单
+## 二、`Viewport.DebugDraw`：29 项清单（自 4.7 起）
 
 ### 2.0 项目设置里与调试相关的几项
 
@@ -141,9 +141,9 @@ get_viewport().debug_draw = Viewport.DEBUG_DRAW_LIGHTING
 > 📌 **调试绘制本身有开销**：很多可视化项要把额外的缓冲 blit 到屏幕上。
 > 排查完记得关掉，否则「加了调试开关就掉帧」会变成一个假问题。
 
-### 2.2 27 项完整清单
+### 2.2 29 项完整清单（4.3–4.6 为 27 项）
 
-`Viewport.DebugDraw` 在 4.3 一共有 **27** 个取值，下面按用途分组：
+`Viewport.DebugDraw` 在 4.3–4.6 一共有 **27** 个取值，自 **Godot 4.7** 起新增 `DEBUG_DRAW_CLUSTER_AREA_LIGHTS`（值 27）与 `DEBUG_DRAW_AREA_LIGHT_ATLAS`（值 28）两项区域光（`AreaLight3D`）调试，因此本书基线 **4.7.2** 共 **29** 个取值，下面按用途分组：
 
 #### （1）基础显示（3 项）
 
@@ -211,6 +211,13 @@ get_viewport().debug_draw = Viewport.DEBUG_DRAW_LIGHTING
 | `DEBUG_DRAW_OCCLUDERS` | 遮挡剔除缓冲 | 遮挡体烘焙出来的遮挡图（需开遮挡剔除） |
 | `DEBUG_DRAW_MOTION_VECTORS` | 运动矢量 | TAA / 运动模糊的输入是否正确 |
 | `DEBUG_DRAW_DISABLE_LOD` | 全部按最高精度绘制 | **不是「显示 LOD」**，而是「禁用 LOD」 |
+
+#### （8）区域光调试（自 4.7 起新增，2 项）
+
+| 常量 | 作用 | 备注 |
+|------|------|------|
+| `DEBUG_DRAW_CLUSTER_AREA_LIGHTS` | 绘制区域光（`AreaLight3D`）优化渲染所用的聚簇分布（值 27） | 自 **4.7** 起新增；仅 Forward+ 支持 |
+| `DEBUG_DRAW_AREA_LIGHT_ATLAS` | 在视口左上象限绘制区域光（`AreaLight3D`）图集（值 28） | 自 **4.7** 起新增；Forward+ 或 Mobile 支持 |
 
 > `Viewport.DebugDraw` 里**没有** `DEBUG_DRAW_LOD` 这个常量；与 LOD 相关的只有 `DEBUG_DRAW_DISABLE_LOD`（强制用最高精度绘制）。
 
@@ -601,7 +608,7 @@ C++ 层的结构（`servers/rendering/rendering_server.h`）：
 | 资源泄漏、驱动层异常 | **apitrace** | 引擎自带的 `--gpu-validation` |
 | 某个着色器为什么慢 | Nsight Graphics | RenderDoc 看反汇编 |
 | 帧率、绘制调用、显存 | `Performance` 监视器 | Visual Profiler |
-| 画面某块区域颜色不对 | `Viewport.DebugDraw` 全 27 项 | RenderDoc |
+| 画面某块区域颜色不对 | `Viewport.DebugDraw` 29 项（4.7 起） | RenderDoc |
 
 ### 4.8 第三方工具的定位与取舍
 
@@ -893,7 +900,7 @@ Vulkan Validation Layer:
 │ 2. TIME_PROCESS 小 → 瓶颈在渲染线程 / GPU               │
 │ 3. 绘制调用、渲染对象数异常 → 场景组织问题（第 21 篇）   │
 │ 4. Visual Profiler → 定位到具体 pass                    │
-│ 5. DebugDraw 27 项 → 确认「画错了」还是「没画」         │
+│ 5. DebugDraw 29 种模式 → 确认「画错了」还是「没画」       │
 │ 6. RenderDoc → 逐 draw call 查管线状态                  │
 │ 7. apitrace / 验证层 → 怀疑 API 用错时                  │
 └──────────────────────────────────────────────────────────┘
@@ -907,7 +914,7 @@ Vulkan Validation Layer:
 ## 核心要点
 
 1. **调试开关有三层**：项目设置、命令行参数、运行时属性；命令行优先级最高，验证层只能启动时开。
-2. **`Viewport.DebugDraw` 有 27 项**：从 `DEBUG_DRAW_UNSHADED` 到 `DEBUG_DRAW_CLUSTER_REFLECTION_PROBES`，覆盖几何、阴影、GI、聚簇、运动矢量等；缓冲类可视化基本只在 Forward+ 下有内容。
+2. **`Viewport.DebugDraw` 共 29 项（4.3–4.6 为 27 项，自 4.7 起新增 2 项区域光调试）**：从 `DEBUG_DRAW_UNSHADED` 到新增的 `DEBUG_DRAW_AREA_LIGHT_ATLAS`，覆盖几何、阴影、GI、聚簇、区域光、运动矢量等；缓冲类可视化多数只在 Forward+ 下有内容（`DEBUG_DRAW_AREA_LIGHT_ATLAS` 也支持 Mobile）。
 3. **`DEBUG_DRAW_DISABLE_LOD` 不是「显示 LOD」**，而是「禁用 LOD、全部按最高精度绘制」。
 4. **统计三个口径**：`Performance` 监视器（全局）、`Viewport.get_render_info()`（按视口按通道）、`RenderingServer.get_frame_setup_time_cpu()`（CPU 帧准备时间）。
 5. **`RenderingServer::get_frame_profile()` 在 4.7.2 也没有导出到脚本**：它只存在于 C++ 层（`servers/rendering/rendering_server.h`），`FrameProfileArea` 结构体只有 `name` / `gpu_msec` / `cpu_msec` 三个字段，编辑器的 **Visual Profiler** 是它的主要消费者。
