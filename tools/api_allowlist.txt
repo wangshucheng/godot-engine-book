@@ -1,11 +1,11 @@
 # Godot API 门禁白名单
-# 格式：rule|精确token@文件名|依据（必须写明为什么在该文件中出现是合理或有意的）。
+# 格式：rule|精确token@文件名.md|依据（必须写明为什么在该文件中出现是合理或有意的）。
 # 纪律：
-# 1. 每条必须限定 @文件名，禁止全书无差别放行；成员级必须写精确 Class.member，不允许裸成员名跨类通配。
-# 2. 只允许「书里有意提及」的符号：C++ 内部实现名、3.x/已移除迁移对照、正文明确标注的反例、自定义示例类型。
+# 1. 每条必须限定 @文件名，禁止全书无差别放行；代码层 Allowlist.allows 只认带 @文件名 的精确键，省略 @文件名的条目不生效。
+# 2. 只允许「书里有意提及」的符号：正文明确说明不存在的反例、C++ 内部未导出符号说明等已逐行核实情形。
 # 3. 代码块里调用的不存在引擎 API 不允许靠白名单掩盖；写错就改代码。符号进入基线官方索引后必须删除对应条目。
 
-## unknown_class（119 条，全部按文件限定）
+## unknown_class（124 条，全部按文件限定）
 unknown_class|AdvancedEnemy@55-gdscript-advanced.md|书稿示例类
 unknown_class|AnimationBlend@39-animation-blending.md|行文简写
 unknown_class|AnimationMask@39-animation-blending.md|Unity 概念，书里明确写 4.x 没有该类
@@ -125,8 +125,13 @@ unknown_class|TargetFramework@60-csharp-and-script-optimization.md|C# 项目文�
 unknown_class|TypedArray@70-gdextension-advanced.md|godot-cpp 模板，不是引擎类
 unknown_class|WebSocketServer@49-network-system.md|3.x 已移除，书里写明 4.x 删除了该类
 unknown_class|Workflow@66-editor-extension-templates.md|书稿示例类（读者自定义的工作流节点）
+unknown_class|VkCommandPool@12-vulkan-backend.md|Vulkan C API 句柄类型不是 Godot 类；正文讲驱动层命令池抽象
+unknown_class|WebSocket@49-network-system.md|Godot 3.x 已移除类名，正文明确写 4.x 已移除
+unknown_class|PerformanceProfiler@63-editor-advanced-features.md|正文「虚构 API」反例表明确写该类不存在
+unknown_class|PerformanceProfiler@64-editor-performance-tuning.md|正文两处明确写「引擎没有 PerformanceProfiler 这个类」的反例
+unknown_class|AnimationController@37-animation-system-basics.md|正文命名提示明确说明引擎无此类并解释改名原因
 
-## unknown_member（48 条，全部按文件限定）
+## unknown_member（66 条，全部按文件限定）
 unknown_member|AudioServer.set_hrtf_enabled@59-3d-audio-and-dynamic-audio.md|4.7.2 不存在，书里明确写「不存在」
 unknown_member|Control.print_debug@67-editor-extension-best-practices.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
 unknown_member|Control.update@62-audio-analysis-and-voice.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
@@ -175,13 +180,10 @@ unknown_member|ResourceLoader.unload@56-resource-system.md|4.x 没有该方法�
 unknown_member|ResourceLoader.unload@appendix-d-performance-checklist.md|4.x 没有该方法，书里明确写「没有」
 unknown_member|RigidBody3D.CCD_MODE_CAST_RAY@24-rigid-body-physics.md|4.x 无 CCD_MODE_* 枚举
 unknown_member|RigidBody3D.CCD_MODE_CAST_RAY@25-collision-detection.md|4.x 无 CCD_MODE_* 枚举
-
-## Task 7 复核补录：已逐行核实的正文反例 / C++ 内部未导出符号（按文件限定）
 unknown_member|RenderingServer.supports_feature@11-godot-rendering-architecture.md|正文明确写「不要用 RenderingServer.supports_feature()」的反例（官方 deprecated、未导出脚本）
 unknown_member|RenderingServer.sync@11-godot-rendering-architecture.md|C++ 内部虚函数 RenderingServerDefault::sync()（4.7.2 头文件已核实），正文讲 C++ 线程同步点，脚本侧对应 force_sync
 unknown_member|RenderingServer.draw@11-godot-rendering-architecture.md|C++ 内部虚函数 RenderingServerDefault::draw(...)（4.7.2 头文件已核实），正文讲 C++ 渲染线程模型与误区，非脚本方法
 unknown_member|RenderingServer.get_frame_profile@11-godot-rendering-architecture.md|C++ 层方法（4.7.2 rendering_server.h 已核实），正文明确说明未导出为 GDScript 方法
-unknown_class|VkCommandPool@12-vulkan-backend.md|Vulkan C API 句柄类型不是 Godot 类；正文讲驱动层命令池抽象
 unknown_member|LightmapGI.bake@15-lighting-system.md|正文明确说明 LightmapGI 没有 bake() 方法的反例（与 VoxelGI.bake 对比）
 unknown_member|LightmapGI.BAKE_MODE_STATIC@15-lighting-system.md|正文明确写「不是 LightmapGI.BAKE_MODE_STATIC」的反例
 unknown_member|CanvasItem.material_override@18-2d-rendering.md|正文明确写「CanvasItem.material_override 属于 3D GeometryInstance3D，2D 侧没有」
@@ -191,12 +193,8 @@ unknown_member|AnimationPlayer.root@37-animation-system-basics.md|Godot 3.x 迁�
 unknown_member|AnimationPlayer.process_callback@37-animation-system-basics.md|Godot 3.x 迁移对照表左列旧属性名
 unknown_member|AnimationPlayer.method_call_mode@37-animation-system-basics.md|Godot 3.x 迁移对照表左列旧属性名
 unknown_member|AnimationPlayer.set_track_enabled@39-animation-blending.md|正文「更正」段落明确写该方法不存在的反例
-unknown_class|WebSocket@49-network-system.md|Godot 3.x 已移除类名，正文明确写 4.x 已移除
 unknown_member|EditorInterface.get_edited_scene_root_changed@63-editor-advanced-features.md|正文「虚构 API | 实际情况」反例表第一列
 unknown_member|EditorInterface.register_plugin@63-editor-advanced-features.md|正文「虚构 API | 实际情况」反例表第一列
 unknown_member|EditorInterface.get_editor_main_viewport@63-editor-advanced-features.md|正文「虚构 API | 实际情况」反例表第一列
 unknown_member|EditorPlugin.remove_control_from_containers@63-editor-advanced-features.md|正文「虚构 API | 实际情况」反例表第一列
-unknown_class|PerformanceProfiler@63-editor-advanced-features.md|正文「虚构 API」反例表明确写该类不存在
-unknown_class|PerformanceProfiler@64-editor-performance-tuning.md|正文两处明确写「引擎没有 PerformanceProfiler 这个类」的反例
 unknown_member|EditorSettings.save@67-editor-extension-best-practices.md|正文明确写 EditorSettings.save() 未绑定给脚本的内部 C++ static 方法
-unknown_class|AnimationController@37-animation-system-basics.md|正文命名提示明确说明引擎无此类并解释改名原因

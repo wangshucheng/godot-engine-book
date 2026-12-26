@@ -18,7 +18,7 @@
     stats      README / 封面 / 68 / 自报字数尾注的统计读数是否与书稿实测一致
     perf       性能数字是否带测试条件或「示意数据」标注
 
-退出码: 0 = 全通过；1 = 有 error 级问题；2 = 门禁自身出错。
+退出码: 0 = 全通过；1 = 有 error 级问题（或 --strict 下有 warning）；2 = 门禁自身出错。
 """
 from __future__ import annotations
 
@@ -435,7 +435,7 @@ class ApiIndex:
 
 
 class Allowlist:
-    """每行: rule|token|说明（# 开头为注释）。token 可带 @file 前缀限定。"""
+    """每行: rule|精确token@文件名.md|理由（# 开头为注释，含 ## 分组注释行）。强制 @文件名 限定，无 @file 条目不生效。"""
 
     def __init__(self, path: str):
         self.entries: dict = {}
@@ -455,12 +455,11 @@ class Allowlist:
                 self.entries[f"{rule}|{token}"] = reason
 
     def allows(self, rule: str, token: str, filename: str = "") -> bool:
-        if f"{rule}|{token}" in self.entries:
-            return True
-        if f"{rule}|{token}@{filename}" in self.entries:
-            return True
-        # 不允许裸成员名跨类通配：成员级条目必须用精确 Class.member（推荐再加 @file 限定文件）。
-        return False
+        # 纪律强制在代码层生效：只认精确到当前文件的 rule|token@filename 键；
+        # 省略 @file 的全局条目即使存在也不放行，空文件名不匹配任何条目。
+        if not filename:
+            return False
+        return f"{rule}|{token}@{filename}" in self.entries
 
 
 # --------------------------------------------------------------------------- #
@@ -2369,6 +2368,10 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
                 _make_allow({"unknown_member|Curve.foo@a.md": "t"})))),
         ("白名单不允许裸成员名跨类通配", lambda: (
             not _make_allow({"unknown_member|Curve.bar": "t"}).allows("unknown_member", "Other.bar", "a.md"))),
+        ("白名单禁止省略 @file 的全局条目", lambda: (
+            not _make_allow({"unknown_member|Curve.global_ban_xyz": "t"}).allows("unknown_member", "Curve.global_ban_xyz", "a.md"))),
+        ("白名单空文件名时不匹配任何条目", lambda: (
+            not _make_allow({"unknown_member|Curve.foo@a.md": "t"}).allows("unknown_member", "Curve.foo", ""))),
     ]
     for desc, fn in allow_cases:
         if fn():
@@ -2593,7 +2596,7 @@ def main() -> int:
                     help="逗号分隔: structure,syntax,api,stats,perf")
     ap.add_argument("--selftest", action="store_true", help="只跑判据自检")
     ap.add_argument("--report", default="", help="把结果写入文件")
-    ap.add_argument("--strict", action="store_true", help="warning 也算失败")
+    ap.add_argument("--strict", action="store_true", help="warning 也算失败（error 或 warning 非 0 即返回退出码 1）")
     ap.add_argument("--update-stats", action="store_true",
                     help="把实测统计写回 README/_cover/68 与自报字数尾注后退出（默认门禁只读不写）")
     args = ap.parse_args()
