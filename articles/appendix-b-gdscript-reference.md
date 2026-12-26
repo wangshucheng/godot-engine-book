@@ -561,12 +561,13 @@ func do_async() -> int:
 # GameManager.gd
 extends Node
 
-static var instance: GameManager
+# 静态引用用基类 Node 类型，避免脚本未声明 class_name 时类型指向其它同名全局类
+static var instance: Node
 
 func _ready():
     instance = self
 
-static func get_instance() -> GameManager:
+static func get_instance() -> Node:
     return instance
 ```
 
@@ -595,20 +596,37 @@ func return_object(obj: CanvasItem):
 # StateMachine.gd
 extends Node
 
+# 内层基类 State：子状态继承它并覆盖 enter / exit / update
+class State:
+    extends Node
+
+    func enter() -> void:
+        pass
+
+    func exit() -> void:
+        pass
+
+    func update(_delta: float) -> void:
+        pass
+
 var current_state: State
 var states: Dictionary = {}
 
-func add_state(name: String, state: State):
-    states[name] = state
+func add_state(state_name: String, state: State) -> void:
+    states[state_name] = state
     add_child(state)
 
-func change_state(new_state_name: String):
+func change_state(new_state_name: String) -> void:
+    if not states.has(new_state_name):
+        push_warning("未知状态：" + new_state_name)
+        return
     if current_state:
         current_state.exit()
-    current_state = states[new_state_name]
-    current_state.enter()
+    current_state = states[new_state_name] as State
+    if current_state:
+        current_state.enter()
 
-func _process(delta):
+func _process(delta: float) -> void:
     if current_state:
         current_state.update(delta)
 ```
@@ -619,7 +637,8 @@ func _process(delta):
 # EventBus.gd
 extends Node
 
-static var instance: EventBus
+# 用基类 Node 类型存静态实例引用，避免跨文件全局 class_name 同名耦合
+static var instance: Node
 
 signal player_died
 signal enemy_defeated

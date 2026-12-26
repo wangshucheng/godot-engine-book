@@ -99,7 +99,8 @@ func send_data(data: PackedByteArray) -> Error:
 
 func send_string(data: String) -> Error:
     # 发送字符串
-    return tcp.put_string(data)
+    tcp.put_string(data)
+    return OK
 
 func receive_data() -> PackedByteArray:
     # 接收数据
@@ -115,7 +116,7 @@ func receive_string() -> String:
 func get_connection_state() -> int:
     return connection_state
 
-func is_connected() -> bool:
+func is_tcp_connected() -> bool:
     return connection_state == State.CONNECTED
 ```
 

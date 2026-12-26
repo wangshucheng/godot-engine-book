@@ -250,12 +250,12 @@ func audit_shapes() -> Array[String]:
             if child is not CollisionShape3D or child.shape == null:
                 continue
 
-            var shape := child.shape
+            var shape: Shape3D = (child as CollisionShape3D).shape
             if shape is ConcavePolygonShape3D:
                 # 凹多边形与动态刚体不兼容，窄相位开销也最高
                 report.append("%s：动态刚体使用了 ConcavePolygonShape3D，应改为凸分解或图元" % body.name)
             elif shape is ConvexPolygonShape3D:
-                var points := shape.get_points()
+                var points: PackedVector3Array = (shape as ConvexPolygonShape3D).get_points()
                 if points.size() > max_convex_points:
                     report.append("%s：凸包顶点 %d 个，建议简化到 %d 以内" % [
                         body.name, points.size(), max_convex_points])
@@ -282,7 +282,7 @@ func audit_masks() -> void:
     for body in get_tree().get_nodes_in_group("rigid_bodies"):
         if body is not CollisionObject3D:
             continue
-        var overly_broad := body.collision_mask & ~occupied
+        var overly_broad: int = (body as CollisionObject3D).collision_mask & ~occupied
         if overly_broad != 0:
             print("%s 的 mask 命中了 %d 个空层位，可安全移除" % [
                 body.name, _count_bits(overly_broad)])
@@ -414,7 +414,7 @@ func remove_inactive_joints() -> void:
 
         var a := joint.get_node_or_null(joint.node_a)
         var b := joint.get_node_or_null(joint.node_b)
-        var both_idle := a is RigidBody3D and b is RigidBody3D and a.sleeping and b.sleeping
+        var both_idle: bool = a is RigidBody3D and b is RigidBody3D and (a as RigidBody3D).sleeping and (b as RigidBody3D).sleeping
 
         if both_idle:
             joint.set_meta("idle_time", float(joint.get_meta("idle_time", 0.0)) + dt)

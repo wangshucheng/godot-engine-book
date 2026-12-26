@@ -106,7 +106,6 @@ func _setup_movement_actions():
     # 设置移动动作
     if not InputMap.has_action("move_forward"):
         InputMap.add_action("move_forward")
-        InputMap.action_add_event("move_forward", InputEventKey.new())
         InputMap.action_add_event("move_forward", _create_key_event(KEY_W))
         InputMap.action_add_event("move_forward", _create_key_event(KEY_UP))
     
@@ -134,12 +133,12 @@ func _setup_combat_actions():
     if not InputMap.has_action("attack"):
         InputMap.add_action("attack")
         InputMap.action_add_event("attack", _create_key_event(KEY_K))
-        InputMap.action_add_event("attack", _create_mouse_button_event(BUTTON_LEFT))
+        InputMap.action_add_event("attack", _create_mouse_button_event(MOUSE_BUTTON_LEFT))
     
     if not InputMap.has_action("skill"):
         InputMap.add_action("skill")
         InputMap.action_add_event("skill", _create_key_event(KEY_J))
-        InputMap.action_add_event("skill", _create_mouse_button_event(BUTTON_RIGHT))
+        InputMap.action_add_event("skill", _create_mouse_button_event(MOUSE_BUTTON_RIGHT))
     
     if not InputMap.has_action("block"):
         InputMap.add_action("block")
@@ -207,9 +206,9 @@ func load_custom_input_map():
             for key in config.get_section_keys(action):
                 # 保存时用 var_to_bytes() 编码过，这里必须用 bytes_to_var() 解码，
                 # 否则读回来的是一串字节而不是 InputEvent 数组。
-                # 第二个参数 allow_objects = true 允许还原 InputEvent 这类对象。
+                # bytes_to_var_with_objects() 允许还原 InputEvent 对象（bytes_to_var 只收 1 参且拒绝对象）。
                 if key == "events":
-                    custom_actions[action][key] = bytes_to_var(config.get_value(action, key), true)
+                    custom_actions[action][key] = bytes_to_var_with_objects(config.get_value(action, key))
                 else:
                     custom_actions[action][key] = config.get_value(action, key)
         
@@ -221,9 +220,8 @@ func save_custom_input_map():
     var config = ConfigFile.new()
     
     for action in custom_actions:
-        # InputEvent 继承自 Resource，序列化时必须开 full_objects = true，
-        # 否则对象会被丢成 null，保存下来的是一份空绑定。
-        config.set_value(action, "events", var_to_bytes(custom_actions[action]["events"], true))
+        # var_to_bytes_with_objects() 保留 Resource 对象数据（var_to_bytes 只收 1 参且不支持完整对象序列化）。
+        config.set_value(action, "events", var_to_bytes_with_objects(custom_actions[action]["events"]))
     
     config.save("user://input_config.ini")
 
@@ -945,8 +943,9 @@ func _ready():
     action_manager = InputActionManager.new()
     add_child(action_manager)
 
-func _input(event):
+func _input(_event: InputEvent) -> void:
     # 事件会自动传递给子节点
+    pass
 
 func is_action_pressed(action: String) -> bool:
     return Input.is_action_pressed(action)

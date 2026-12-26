@@ -407,10 +407,10 @@ func apply_acceleration(accel: float):
 
 func apply_steering(angle: float):
     if abs(angle) > 0.1:
-        $Wheels[0].apply_torque_impulse(Vector3(0, angle * max_steering_angle, 0))
-        $Wheels[3].apply_torque_impulse(Vector3(0, angle * max_steering_angle, 0))
-        $Wheels[1].apply_torque_impulse(Vector3(0, -angle * max_steering_angle, 0))
-        $Wheels[2].apply_torque_impulse(Vector3(0, -angle * max_steering_angle, 0))
+        ($Wheels.get_child(0) as RigidBody3D).apply_torque_impulse(Vector3(0, angle * max_steering_angle, 0))
+        ($Wheels.get_child(3) as RigidBody3D).apply_torque_impulse(Vector3(0, angle * max_steering_angle, 0))
+        ($Wheels.get_child(1) as RigidBody3D).apply_torque_impulse(Vector3(0, -angle * max_steering_angle, 0))
+        ($Wheels.get_child(2) as RigidBody3D).apply_torque_impulse(Vector3(0, -angle * max_steering_angle, 0))
 
 func apply_brake():
     for wheel in $Wheels:

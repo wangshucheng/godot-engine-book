@@ -456,6 +456,7 @@ extends Node3D
 @export var grid_size: Vector3i = Vector3i(50, 20, 50)
 @export var cell_size: float = 0.1
 @export var time_step: float = 0.01
+@export var gravity: Vector3 = Vector3(0.0, -9.8, 0.0)
 
 var velocity_grid: Array
 var pressure_grid: Array
@@ -500,9 +501,81 @@ func simulate_step(delta: float):
     update_density()
 
 func apply_external_forces():
-    # 重力和其他外力
+    # 重力和其他外力（Array 元素先取成 Vector3 再累加，避免 Variant 复合赋值歧义）
     for i in range(velocity_grid.size()):
-        velocity_grid[i] += gravity * time_step
+        var v := Vector3(velocity_grid[i])
+        velocity_grid[i] = v + gravity * time_step
+
+func _clamped_index(p: Vector3i) -> int:
+    var cx := clampi(p.x, 0, grid_size.x - 1)
+    var cy := clampi(p.y, 0, grid_size.y - 1)
+    var cz := clampi(p.z, 0, grid_size.z - 1)
+    return get_cell_index(Vector3i(cx, cy, cz))
+
+func _neighbor_scalar(arr: Array, p: Vector3i, offset: Vector3i) -> float:
+    return float(arr[_clamped_index(p + offset)])
+
+func _neighbor_vel(arr: Array, p: Vector3i, offset: Vector3i) -> Vector3:
+    return Vector3(arr[_clamped_index(p + offset)])
+
+func advect_velocity(delta: float) -> void:
+    # 简化半拉格朗日回溯：沿速度场回溯一个步长，从上一时刻网格取值
+    var prev: Array = velocity_grid.duplicate()
+    var inv_h := 1.0 / maxf(cell_size, 0.0001)
+    for z in range(grid_size.z):
+        for y in range(grid_size.y):
+            for x in range(grid_size.x):
+                var pos := Vector3i(x, y, z)
+                var vel := Vector3(prev[get_cell_index(pos)])
+                var back := Vector3(pos) - vel * (delta * inv_h)
+                var bx := clampi(int(roundf(back.x)), 0, grid_size.x - 1)
+                var by := clampi(int(roundf(back.y)), 0, grid_size.y - 1)
+                var bz := clampi(int(roundf(back.z)), 0, grid_size.z - 1)
+                velocity_grid[get_cell_index(pos)] = prev[get_cell_index(Vector3i(bx, by, bz))]
+
+func solve_pressure() -> void:
+    # 简化 Jacobi 压力松弛：迭代 4 轮使压力逼近六邻域均值
+    for _iter in range(4):
+        var next_p: Array = pressure_grid.duplicate()
+        for z in range(grid_size.z):
+            for y in range(grid_size.y):
+                for x in range(grid_size.x):
+                    var p := Vector3i(x, y, z)
+                    var sum_p := _neighbor_scalar(pressure_grid, p, Vector3i(1, 0, 0)) \
+                        + _neighbor_scalar(pressure_grid, p, Vector3i(-1, 0, 0)) \
+                        + _neighbor_scalar(pressure_grid, p, Vector3i(0, 1, 0)) \
+                        + _neighbor_scalar(pressure_grid, p, Vector3i(0, -1, 0)) \
+                        + _neighbor_scalar(pressure_grid, p, Vector3i(0, 0, 1)) \
+                        + _neighbor_scalar(pressure_grid, p, Vector3i(0, 0, -1))
+                    next_p[get_cell_index(p)] = sum_p / 6.0
+        pressure_grid = next_p
+
+func apply_pressure_gradient() -> void:
+    # 速度减去压力梯度：v -= dt * grad(p)
+    var inv_2h := 1.0 / (2.0 * maxf(cell_size, 0.0001))
+    for z in range(grid_size.z):
+        for y in range(grid_size.y):
+            for x in range(grid_size.x):
+                var p := Vector3i(x, y, z)
+                var gx := (_neighbor_scalar(pressure_grid, p, Vector3i(1, 0, 0)) - _neighbor_scalar(pressure_grid, p, Vector3i(-1, 0, 0))) * inv_2h
+                var gy := (_neighbor_scalar(pressure_grid, p, Vector3i(0, 1, 0)) - _neighbor_scalar(pressure_grid, p, Vector3i(0, -1, 0))) * inv_2h
+                var gz := (_neighbor_scalar(pressure_grid, p, Vector3i(0, 0, 1)) - _neighbor_scalar(pressure_grid, p, Vector3i(0, 0, -1))) * inv_2h
+                var idx := get_cell_index(p)
+                var v := Vector3(velocity_grid[idx])
+                velocity_grid[idx] = v - Vector3(gx, gy, gz) * time_step
+
+func update_density() -> void:
+    # 由速度散度更新密度（不可压缩极限附近密度变化趋近于 0）
+    var inv_2h := 1.0 / (2.0 * maxf(cell_size, 0.0001))
+    for z in range(grid_size.z):
+        for y in range(grid_size.y):
+            for x in range(grid_size.x):
+                var p := Vector3i(x, y, z)
+                var div := (_neighbor_vel(velocity_grid, p, Vector3i(1, 0, 0)).x - _neighbor_vel(velocity_grid, p, Vector3i(-1, 0, 0)).x
+                    + _neighbor_vel(velocity_grid, p, Vector3i(0, 1, 0)).y - _neighbor_vel(velocity_grid, p, Vector3i(0, -1, 0)).y
+                    + _neighbor_vel(velocity_grid, p, Vector3i(0, 0, 1)).z - _neighbor_vel(velocity_grid, p, Vector3i(0, 0, -1)).z) * inv_2h
+                var idx := get_cell_index(p)
+                density_grid[idx] = maxf(0.0, float(density_grid[idx]) - div * time_step)
 ```
 
 ---
@@ -647,8 +720,8 @@ class_name AdaptiveTimeStep
 @export var target_fps: float = 60.0
 
 func calculate_time_step(delta: float) -> float:
-    var target_step = 1.0 / target_fps
-    return clamp(delta, min_time_step, max_time_step)
+    var target_step := 1.0 / maxf(target_fps, 1.0)
+    return clampf(lerpf(delta, target_step, 0.5), min_time_step, max_time_step)
 
 func simulate_with_adaptive_step(fluid: FluidGrid, delta: float):
     var time_step = calculate_time_step(delta)

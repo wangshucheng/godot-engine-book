@@ -90,6 +90,8 @@
 # GDScript 变量和类型
 class_name GDScriptVariables
 
+extends RefCounted
+
 # 未标注类型：退化为 Variant（渐进式类型中的"动态"一侧）
 var dynamic_var
 
@@ -104,31 +106,34 @@ var vector2_var: Vector2 = Vector2.ZERO
 var vector3_var: Vector3 = Vector3.ZERO
 var color_var: Color = Color.WHITE
 
-# 类型推断
-var inferred_int = 10  # 推断为 int
-var inferred_float = 3.14  # 推断为 float
-var inferred_string = "hello"  # 推断为 String
+# 类型推断（:= 才触发静态类型推断；= 不加类型标注仍是动态 Variant）
+var inferred_int := 10
+var inferred_float := 3.14
+var inferred_string := "hello"
 
-# 常量
+# 常量（避免用 const PI 遮蔽内置圆周率常量 PI）
 const MAX_VALUE = 100
 const GAME_TITLE = "My Game"
-const PI = 3.14159
+const PI_APPROX = 3.14159
 
 # 枚举
 enum Direction { NORTH, SOUTH, EAST, WEST }
 enum Status { IDLE = 0, RUNNING = 1, JUMPING = 2 }
 
-# 类型转换
-var int_to_float: float = float(10)
-var float_to_int: int = int(3.14)
-var string_to_int: int = int("100")
-var variant_to_type: int = int(some_variant)
+# 类型转换与类型检查：语句必须放在函数体内，不能直接写在类体层
+func demonstrate_conversions() -> void:
+    var int_to_float: float = float(10)
+    var float_to_int: int = int(3.14)
+    var string_to_int: int = int("100")
+    var some_variant: Variant = "42"
+    var variant_to_type: int = int(some_variant)
+    var some_var: Variant = 3
 
-# 类型检查
-if some_var is int:
-    print("Is int")
-if some_var is String:
-    print("Is String")
+    if some_var is int:
+        print("Is int")
+    if some_var is String:
+        print("Is String")
+    print(int_to_float, float_to_int, string_to_int, variant_to_type)
 ```
 
 > **GDScript 4 是渐进式类型（gradual typing），不是"纯动态类型"**。类型标注是**可选**的：标注了的地方走静态类型路径（编译期检查 + 运行时特化，更快）；没标注的地方退化为 `Variant`。所以"用静态类型更快"是个**有条件**的结论——收益只来自你标注过的那些代码路径。跨语言的对比见第 60 篇 §1.1。

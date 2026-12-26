@@ -554,6 +554,8 @@ func clear_cache() -> void:
 # 角色动画 LOD：按距离调整状态机与混合树的复杂度
 class_name CharacterAnimationLOD
 
+extends Node
+
 @export var lod_distances: Array[float] = [20.0, 50.0, 100.0]
 
 ## 越远的等级越简化：0 = 完整，1 = 关 IK，2 = 关表情，3 = 停机
@@ -708,6 +710,7 @@ extends Node3D
 @export var tree: AnimationTree
 
 var playback: AnimationNodeStateMachinePlayback
+var velocity: Vector3 = Vector3.ZERO  # 由角色移动脚本同步的速度
 
 func _ready():
     # 绑定骨骼到网格：MeshInstance3D.skeleton 是 NodePath
@@ -718,8 +721,9 @@ func _ready():
     if animation_player:
         animation_player.root_node = animation_player.get_path_to(skeleton)
 
-    tree.active = true
-    playback = tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
+    if tree:
+        tree.active = true
+        playback = tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
 
 func _process(_delta):
     # 根据状态更新骨骼动画
@@ -1049,7 +1053,11 @@ func _apply_gesture_phase():
     var phase = phases[gesture_phase]
     
     # 应用旋转（简化）
-    hand_target.transform.basis = Basis.from_euler(deg_to_rad(phase["rotation"]))
+    if hand_target == null:
+        return
+    # from_euler 接收 Vector3（弧度）；deg_to_rad 只接受单个 float，角度向量整体换算
+    var euler_rad: Vector3 = Vector3(phase["rotation"]) * (PI / 180.0)
+    hand_target.transform.basis = Basis.from_euler(euler_rad)
 
 # 手势混合
 func blend_gestures(gesture_a: String, gesture_b: String, weight: float):
@@ -1092,7 +1100,7 @@ func blend_gestures(gesture_a: String, gesture_b: String, weight: float):
 # 角色动画 LOD 系统
 class_name CharacterAnimationLODSystem
 
-extends Node
+extends Node3D
 
 @export var lod_distances: Array[float] = [20.0, 50.0, 100.0]
 @export var player: Node3D
@@ -1110,7 +1118,7 @@ enum LODLevel {
 func _ready():
     animation_tree = $AnimationTree
 
-func _process(delta):
+func _process(_delta: float):
     if not player:
         return
     
@@ -1155,6 +1163,22 @@ func _on_lod_changed():
             _reduce_update_rate()
         LODLevel.DISABLED:
             animation_tree.set_process(false)
+
+func _update_full_animation() -> void:
+    if animation_tree:
+        animation_tree.set_process(true)
+
+func _update_simplified_animation() -> void:
+    if animation_tree:
+        animation_tree.set_process(true)
+
+func _update_minimal_animation() -> void:
+    if animation_tree:
+        animation_tree.set_process(true)
+
+func _reduce_update_rate() -> void:
+    if animation_tree:
+        animation_tree.set_process(false)
 
 func _enable_all_features():
     # 启用所有功能

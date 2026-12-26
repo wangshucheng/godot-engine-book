@@ -94,15 +94,27 @@ func _print_statistics():
     var fps_impact = (total_time / 16666.0) * 100
     print("Total FPS Impact: %.2f%%" % fps_impact)
 
-# 使用示例
-func update_animation():
-    $AnimationProfiler.start_profile("skeleton_update")
+# 使用示例（直接在本分析器节点上调用自身统计接口）
+func update_animation() -> void:
+    start_profile("skeleton_update")
     _update_skeletons()
-    $AnimationProfiler.end_profile("skeleton_update")
-    
-    $AnimationProfiler.start_profile("blend_tree")
+    end_profile("skeleton_update")
+
+    start_profile("blend_tree")
     _update_blend_trees()
-    $AnimationProfiler.end_profile("blend_tree")
+    end_profile("blend_tree")
+
+func _update_skeletons() -> void:
+    # 示例统计入口：遍历场景内骨骼节点，调用其自定义更新接口（若有）
+    for sk in get_tree().get_nodes_in_group("skeletons"):
+        if sk.has_method("update_bones"):
+            sk.call("update_bones")
+
+func _update_blend_trees() -> void:
+    # 示例统计入口：推进场景中标记为 active 的 AnimationTree
+    for t in get_tree().get_nodes_in_group("active_anim_trees"):
+        if t is AnimationTree:
+            (t as AnimationTree).advance(get_process_delta_time())
 ```
 
 ---
@@ -167,9 +179,31 @@ static func _compress_value_track(anim: Animation, track_idx: int, threshold: fl
     for i in range(keys_to_remove.size() - 1, -1, -1):
         anim.track_remove_key(track_idx, keys_to_remove[i])
 
+static func _compress_rotation_track(anim: Animation, track_idx: int, threshold: float) -> void:
+    # 旋转轨道关键帧是 Quaternion：用四元数点积误差近似最大角偏差
+    var key_count := anim.track_get_key_count(track_idx)
+    if key_count < 3:
+        return
+
+    var keys_to_remove: Array[int] = []
+    for i in range(1, key_count - 1):
+        var prev_q: Quaternion = anim.track_get_key_value(track_idx, i - 1)
+        var curr_q: Quaternion = anim.track_get_key_value(track_idx, i)
+        var next_q: Quaternion = anim.track_get_key_value(track_idx, i + 1)
+        var mid_q: Quaternion = prev_q.slerp(next_q, 0.5)
+        var err := 1.0 - absf(mid_q.dot(curr_q))
+        if err < threshold:
+            keys_to_remove.append(i)
+
+    for i in range(keys_to_remove.size() - 1, -1, -1):
+        anim.track_remove_key(track_idx, keys_to_remove[i])
+
 # 使用示例
 func load_and_compress_animation(path: String):
     var anim = load(path) as Animation
+    if anim == null or anim.get_track_count() == 0:
+        push_warning("动画为空或没有轨道：" + path)
+        return
     var compressed = AnimationKeyframeCompressor.compress_animation(anim, 0.001)
     
     print("Original keys: ", anim.track_get_key_count(0))
@@ -218,12 +252,12 @@ func dequantize_transform(quantized: PackedInt32Array) -> Transform3D:
         quantized[2] / float(position_precision)
     )
     
-    var quat = Quaternion(
+    var quat := Quaternion(
         quantized[3] / float(rotation_precision),
         quantized[4] / float(rotation_precision),
         quantized[5] / float(rotation_precision),
         quantized[6] / float(rotation_precision)
-    )
+    ).normalized()
     
     var scale = Vector3(
         quantized[7] / float(scale_precision),
@@ -231,7 +265,8 @@ func dequantize_transform(quantized: PackedInt32Array) -> Transform3D:
         quantized[9] / float(scale_precision)
     )
     
-    return Transform3D(Basis(quat, scale), pos)
+    # Basis 没有 (Quaternion, Vector3) 双参构造：先由四元数建 Basis 再 scaled(scale)
+    return Transform3D(Basis(quat).scaled(scale), pos)
 
 # 内存节省计算
 func calculate_memory_savings(bone_count: int, animation_count: int) -> Dictionary:
@@ -323,8 +358,10 @@ func _ready() -> void:
         push_error("计算着色器读取失败：%s" % compute_spirv_path)
         return
 
-    # SPIR-V → 着色器 RID → 计算管线 RID
-    var shader: RID = _rd.shader_create_from_spirv(spirv)
+    # shader_create_from_spirv 参数是 RDShaderSPIRV（不是裸字节数组），按计算阶段填入 bytecode_compute
+    var spv_data := RDShaderSPIRV.new()
+    spv_data.bytecode_compute = spirv
+    var shader: RID = _rd.shader_create_from_spirv(spv_data)
     _pipeline = _rd.compute_pipeline_create(shader)
 
 func dispatch(group_x: int, group_y: int, group_z: int) -> void:
@@ -421,6 +458,12 @@ func _should_update(lod: int, counter: int) -> bool:
         2: return counter % 4 == 0  # 每 4 帧
         3: return false         # 暂停
     return true
+
+func _update_animation(character: Node3D, delta: float) -> void:
+    # 低频率更新档位下由外部按累计步长手动推进 AnimationPlayer
+    var ap := character.get_node_or_null("AnimationPlayer") as AnimationPlayer
+    if ap:
+        ap.advance(delta)
 
 func _apply_lod(character: Node3D, lod: int):
     var anim_tree = character.get_node_or_null("AnimationTree")

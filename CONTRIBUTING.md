@@ -98,10 +98,31 @@
    - C# 示例调用 Godot 已知类型方法时按官方成员核对（C# 为 PascalCase 方法名）。
    - C++ `godot::` 命名空间类名、`memnew(...)` 类名须在官方索引或当前示例已声明的自定义类中；`#include <godot_cpp/...>` 路径以官方 `godot-cpp` 仓库对应分支目录树为准。
    - GDShader 按 `shader_type`（`spatial` / `canvas_item` / `particles` 等）检查内建变量合法性；不把 GLSL 原生写法直接混进 Godot `Shader` 内建输出名。
-5. **真实引擎编译门禁**：
-   - 含脚本级 `extends` 或 `class_name` 的 `gdscript` 代码块必须能通过 **Godot 4.7.2 `--check-only`** 解析检查（CI 阻断项，使用 `tools/check_gdscript_syntax.py --godot <二进制> --strict` 本地复跑）。
-   - 引用跨块自定义 `class_name` 时，门禁会先用全库类名生成全局类缓存再编译；块内调用的跨片段辅助函数若属示意省略，应补成完整函数或用明确注释标出的接口占位，不得残留无法解析的裸调用。
-   - 示例若 `preload("res://...")` 引用读者工程里的外部资源，应改用 `load` 并在注释/正文说明路径为示意，避免编译期因临时检查工程不存在该资源而失败。
+   - 常用 API 的精确签名别凭习惯猜（均已由真编译验证过）：
+     - GDScript `Array` 没有 `.sum()` 方法（用循环求和）；`CanvasItem` 重绘用 `queue_redraw()`（`update()` 是 Godot 3 已移除旧名）。
+     - `var_to_bytes` / `bytes_to_var` 只收 1 个参数；要序列化 `InputEvent` 等对象用 `var_to_bytes_with_objects` / `bytes_to_var_with_objects`。
+     - 鼠标键常量是 `MOUSE_BUTTON_LEFT` / `MOUSE_BUTTON_RIGHT`（不写 Godot 3 的 `BUTTON_LEFT`）；车辆轮子下标用 `get_child(i)`（`$Wheels[0]` 是对 Node 按下标索引，编译报错）。
+     - `EditorSettings.get_setting()` 只收 1 个参数（默认值用 `has_setting()` 先判断，与 `ProjectSettings.get_setting(path, default)` 不同）；`EditorResourcePreview.queue_resource_preview` 收 4 个参数 `(path, receiver, receiver_func: StringName, userdata)`。
+     - `EditorImportPlugin._import` 后两个参数类型是 `Array[String]`（不是 `PackedStringArray`，否则报签名与父类不匹配）。
+     - `ResourceLoader.load_threaded_request()` 返回 `Error` 错误码而不是加载器对象；轮询用 `load_threaded_get_status(path)`，协程内递归调用自身必须加 `await`（更推荐用 `while` 循环替代递归协程）。
+     - GDScript 不允许函数内定义带名字的嵌套 `func`（只允许匿名 lambda 赋给变量），也不允许参数命名为关键字 `class_name`；运行时 `GDScript.new()` 动态拼源码不要写 `class_name`。
+     - 自定义方法不要覆盖 `Object` 或引擎原生方法/setter 名（如 `get`、`disconnect`、`is_connected`、`set_attenuation_model`、`set_max_distance`）：轻则 native override 警告视为错误，重则签名不匹配。改名为 `get_json` / `get_object` / `disconnect_network` / `is_tcp_connected` / `apply_*` 并同步改内部调用。
+     - 声明基类与属性类型要匹配：`@export` Node 类型必须放在 Node 派生类里（`RefCounted` 默认基类不行）；赋给 `MultiMesh.mesh` 的应是 `Mesh` 资源而不是 `.tscn` `PackedScene`；`Compositor` 挂在 `WorldEnvironment` / `Camera3D` 的 `compositor` 属性上，不在 `Environment` 资源上。
+     - GDExtension / 自定义 C++ 模块注册的类（如示例里的 `Summator`、`WaveEmitter`、`AudioFXPlayer`）不在引擎二进制里：GDScript 示例用 `ClassDB.instantiate("类名")`（配合不标静态类型的变量或 `call`）演示运行期获取，避免未加载扩展时静态编译失败。
+5. **真实引擎编译门禁（`tools/check_gdscript_syntax.py`）**：
+   - **GDScript 脚本级块**（列 0 含 `extends` 或 `class_name` 的围栏）：CI 阻断范围，100% 通过 Godot 4.7.2 `--check-only`。本地复跑：`python tools/check_gdscript_syntax.py --godot <二进制> --script-blocks --strict`。
+     - 引用跨块自定义 `class_name` 时，门禁先写全库 `class_name` 脚本并跑 `--import` 生成全局类缓存再编译；同篇其它代码块才定义的裸函数/变量引用不会自动豁免，应补全方法实现或改为参数传入。
+     - **已实测的编译检查边界**：`Signal.emit(...)` 在 GDScript 里是可变参数方法，`.emit(1, 2)` 这类实参个数/类型不符**不**在 `--check-only` 报解析错误（属运行期报错）；发射未声明的信号名 `typo_sig.emit(...)` 会在编译期报 `Identifier not declared`。因此重要信号发射仍需在真实场景里跑起来验证。同理，函数体内局部运行期逻辑、资源在 `load()` 路径下运行时是否存在，也不靠 `--check-only` 保证。
+     - 非脚本级教学片段（其余约 400 个围栏）100% 由 `verify_book.py` 静态 `api` / `syntax` 检查；`--wrap-fragments` 提供确定性 `extends Node` 类体/函数体包装试编译统计（只加外壳不编造跨片段变量/函数实现，CI 仅作报告统计，不加 `--strict` 不阻断）。
+   - **外部路径与 `preload`**：`preload("res://...")` 要求文件在解析期就存在；书稿示例中读者工程自建的脚本/场景/贴图/音频路径一律改用 `load(...) as <具体类型>` 并做 `null` 判空（或 `@export` 让编辑器拖入），在正文说明路径需按工程替换。
+   - **GDShader 编译门禁**（`--shader-check`，CI 阻断）：对含 `shader_type ...;` 语句的独立 `glsl` 围栏与 `gdscript` 三引号内嵌着色器，在 `--headless` 下把 `Shader` 赋给 `ShaderMaterial` 触发 Godot `ShaderLanguage` 完整语法与语义编译。
+     - 判定看输出里的 `SHADER ERROR` / `Shader compilation failed`（Godot 报 shader 编译错误时进程退出码仍可能是 0，绝只看退出码）。
+     - 边界：`--headless` 走 dummy RenderingServer，不生成 RHI 驱动二进制（SPIR-V/HLSL 驱动层编译）。本机有 GPU 时可追加真实后端编译：`--shader-check --rendering-driver vulkan`（或 `opengl3` / `d3d12`）离屏窗口编译。书内全部 GDShader 已在本机 Vulkan / OpenGL3 / D3D12 三个真实后端下实测通过。
+     - 常见 GDShader 错误：注释只用 `//` 不写 `#`；没有 `vec3(int)` 构造（写 `vec3(float(i))`）；`TEXTURE` 只在 `canvas_item` 有（`spatial` 材质写显式 `uniform sampler2D`）；粒子着色器没有 `randf()`（用 `INDEX`/`RANDOM_SEED` 加整数哈希函数）也没有 `POSITION`/`ROTATION` 变量（粒子位置写 `TRANSFORM[3].xyz`）；节点常量 `GPUParticles3D.EMIT_FLAG_*`（给 `emit_particle` 用）与着色器内建 `FLAG_EMIT_*`（给 `emit_subparticle` 用，注意是 `ROT_SCALE`）不要混为一谈。
+   - **C++ `godot_cpp` 头路径门禁**（`--cpp-headers`，CI 阻断）：所有 `#include <godot_cpp/...>` 必须存在于 `tools/godot_cpp_headers_4.7.txt`（git 静态头 + 按官方 `binding_generator.py` 规则从 `extension_api-4-7.json` 生成的完整类/内建类型头集合，共 1,150 个；注意 `classes/*.hpp` 是构建时生成的，不在 git 源码树里，不能只用 git tree 判断它们不存在）。
+   - **C# 编译门禁**（`--cs-check`，CI 阻断）：
+     - 对非 Unity、含完整类声明的 `csharp` 块逐个建独立临时工程 `dotnet build`（`Godot.NET.Sdk/4.7.2`、`net8.0`、`TreatWarningsAsErrors=true`）；Unity 对照块与非完整类教学语句片段不计入编译数（报告里分开列数，并由静态 `api` 规则覆盖）。
+     - C# 侧已验证的硬规则：继承 `GodotObject`（如 `Node`）的类必须加 `partial`（否则分析器报 `GD0001`）；`Vector2`/`Vector3` 是值类型，`Velocity` 返回的是副本，要先 `var velocity = Velocity;` 在局部变量上改再 `Velocity = velocity;`（直接 `Velocity += ...` 或 `Velocity.X = ...` 报 `CS1612`）；`GDScript.New()` 返回 `Variant`，要 `.As<Node>()`（或 `.As<GodotObject>()`）转成对象引用后才能 `.Call` / `.Get`；缺 `using System;` 时 `Func<,>` 等类型直接编译失败。
 
 ---
 

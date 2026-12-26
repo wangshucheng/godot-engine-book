@@ -405,11 +405,11 @@ func set_pitch(pitch: float):
     # 设置音调
     pitch_scale = pitch
 
-func set_attenuation_model(model: int):
+func apply_attenuation_model(model: int):
     # 设置衰减模型（枚举 AudioStreamPlayer3D.AttenuationModel）
     attenuation_model = model
 
-func set_max_distance(distance: float):
+func apply_max_distance(distance: float):
     # 设置最大距离
     max_distance = distance
 
@@ -417,7 +417,7 @@ func set_attenuation_filter(filter_db: float):
     # 设置远处低通滤波的衰减量
     attenuation_filter_db = filter_db
 
-func set_panning_strength(strength: float):
+func apply_panning_strength(strength: float):
     # 设置立体声扩展强度
     panning_strength = strength
 

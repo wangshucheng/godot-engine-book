@@ -370,6 +370,19 @@ func handle_box_collision(particle: ClothParticle, collider: Node3D, box: BoxSha
         var global_normal = collider_transform.basis * normal
         particle.global_transform.origin += global_normal * (min_dist + 0.01)
 
+func handle_capsule_collision(particle: ClothParticle, _collider: Node3D, capsule: CapsuleShape3D) -> void:
+    # 胶囊体 = 沿本地 Y 轴的线段加半径膨胀：求线段上最近点，再按半径推出质点
+    var xf: Transform3D = _collider.global_transform
+    var local_pos: Vector3 = xf.affine_inverse() * particle.global_transform.origin
+    var half_seg := maxf(capsule.height * 0.5 - capsule.radius, 0.0)
+    var seg_y := clampf(local_pos.y, -half_seg, half_seg)
+    var closest_on_axis := Vector3(0.0, seg_y, 0.0)
+    var delta := local_pos - closest_on_axis
+    var dist := delta.length()
+    if dist < capsule.radius and dist > 0.00001:
+        var pushed_local := closest_on_axis + delta.normalized() * (capsule.radius + 0.01)
+        particle.global_transform.origin = xf * pushed_local
+
 func handle_sphere_collision(particle: ClothParticle, collider: Node3D, sphere: SphereShape3D):
     var particle_pos = particle.global_transform.origin
     var collider_pos = collider.global_transform.origin
@@ -1284,6 +1297,17 @@ var target_material: Dictionary = {}
 var current_material: Dictionary = {}
 var transition_progress: float = 0.0
 var is_transitioning: bool = false
+
+func get_current_material_params() -> Dictionary:
+    # 返回当前材质参数快照；首次过渡时给出基准默认值
+    if not current_material.is_empty():
+        return current_material.duplicate()
+    return {
+        "density": 1.0,
+        "stiffness": 1.0,
+        "damping": 0.1,
+        "bending_stiffness": 1.0,
+    }
 
 func change_material(new_material: Dictionary):
     target_material = new_material

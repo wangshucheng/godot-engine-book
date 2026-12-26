@@ -513,7 +513,7 @@ func _get_priority() -> float:
 
 # 真正的导入工作
 func _import(source_file: String, save_path: String, options: Dictionary,
-        platform_variants: PackedStringArray, gen_files: PackedStringArray) -> Error:
+        platform_variants: Array[String], gen_files: Array[String]) -> Error:
     var file := FileAccess.open(source_file, FileAccess.READ)
     if file == null:
         return FAILED
@@ -716,7 +716,15 @@ extends EditorPlugin
 var _panel: Control
 
 func _enter_tree() -> void:
-    _panel = preload("res://addons/my_plugin/my_panel.tscn").instantiate()
+    # 用 load 加载面板场景，避免插件未安装面板文件时脚本解析期就失败
+    var panel_scene := load("res://addons/my_plugin/my_panel.tscn") as PackedScene
+    if panel_scene == null:
+        push_error("找不到主面板场景：res://addons/my_plugin/my_panel.tscn")
+        return
+    _panel = panel_scene.instantiate() as Control
+    if _panel == null:
+        push_error("主面板根节点必须是 Control")
+        return
     # get_editor_main_screen() 返回的是 VBoxContainer，不是 Viewport；
     # 子控件要占满空间必须设 size_flags_vertical = SIZE_EXPAND_FILL
     _panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -852,6 +860,7 @@ func _enter_tree() -> void:
 
     # 自定义节点类型（创建对话框里多一项）
     # add_custom_type("MyNode", "Node2D", preload("res://addons/my_plugin/my_node.gd"), icon)
+    pass  # 按需取消上方注释并传入真实实例
 
 func _exit_tree() -> void:
     # 上面对应的 remove_* 都要调用；Autoload 用 remove_autoload_singleton()

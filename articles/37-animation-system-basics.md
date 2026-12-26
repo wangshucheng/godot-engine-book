@@ -349,15 +349,16 @@ func build_footstep_animation() -> void:
     var anim := Animation.new()
     anim.length = 1.0
 
-    # 方法轨道：路径是「节点路径:方法名」
+    # 方法轨道：4.x 轨道路径指向节点（如 "."），关键帧值是含 method/args 的字典
     var track := anim.add_track(Animation.TYPE_METHOD)
-    anim.track_set_path(track, NodePath(".:_on_footstep"))
-    anim.track_insert_key(track, 0.25, [get_parent(), "_on_footstep", []])
+    anim.track_set_path(track, NodePath("."))
+    anim.track_insert_key(track, 0.25, {"method": &"_on_footstep", "args": []})
 
     # 音频轨道
     var audio_track := anim.add_track(Animation.TYPE_AUDIO)
     anim.track_set_path(audio_track, NodePath("."))
-    anim.track_insert_key(audio_track, 0.25, [preload("res://footstep.ogg"), 0.0])
+    # 音频轨道关键帧用 [音频流资源, 起始偏移]；用 load() 运行期加载，路径按读者工程修改
+    anim.track_insert_key(audio_track, 0.25, [load("res://footstep.ogg"), 0.0])
 
     # 写回 AnimationLibrary（Godot 4 起动画按库组织）
     var lib := animation_player.get_animation_library("")
@@ -701,6 +702,8 @@ extends Node2D
 @export var sprite_frames: SpriteFrames
 @export var animated_sprite: AnimatedSprite2D
 
+var manual_progress: float = 0.0  # 外部手动驱动的播放进度（0.0 ~ 1.0）
+
 func _ready() -> void:
     # 帧序列动画属于 AnimatedSprite2D + SpriteFrames；
     # AnimationPlayer 没有 sprite_frames 属性，它驱动的是属性轨道。
@@ -711,9 +714,9 @@ func play_animation(anim_name: StringName) -> void:
     if animated_sprite and animated_sprite.sprite_frames.has_animation(anim_name):
         animated_sprite.play(anim_name)
 
-func update_animation():
-    # is_playing() 是 AnimationPlayer 的方法，Node2D 本身没有
-    if animation_player and animation_player.is_playing():
+func update_animation() -> void:
+    # AnimatedSprite2D 自身的播放状态用 is_playing() 查询
+    if animated_sprite and animated_sprite.is_playing():
         update_sprite()
 
 func update_sprite():
@@ -725,19 +728,17 @@ func update_sprite():
     # 更新精灵
     if not animated_sprite:
         return
-    var anim := get_animation(&"walk")
-    if anim == null:
-        return
-    # 按播放进度换算成帧号。
-    # 注意：AnimatedSprite2D 没有 hframes/vframes，切图信息在 SpriteFrames 上，
-    # 用 sprite_frames.get_frame_count() 取总帧数。
+    # 按进度换算成帧号；get_frame_count(动画名) 必须传入动画名。
+    # AnimatedSprite2D 没有 hframes/vframes，切图信息在 SpriteFrames 上。
     var frames := animated_sprite.sprite_frames
     if frames == null:
         return
-    var total_frames := frames.get_frame_count()
+    var anim_name: StringName = animated_sprite.animation
+    var total_frames: int = frames.get_frame_count(anim_name)
     if total_frames <= 0:
         return
-    var idx := int(current_animation_position * total_frames) % total_frames
+    var clamped_progress := clampf(manual_progress, 0.0, 0.999999)
+    var idx := int(clamped_progress * total_frames) % total_frames
     animated_sprite.frame = idx
 ```
 

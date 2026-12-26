@@ -83,6 +83,22 @@ func _process(delta):
         _server_tick(tick_delta)
         delta_accumulator -= tick_delta
 
+func _initialize_game_state() -> void:
+    game_state.clear()
+    game_state["start_tick"] = tick_counter
+    game_state["sim_time"] = 0.0
+    player_states.clear()
+    tick_counter = 0
+
+func _update_game_logic(delta: float) -> void:
+    game_state["sim_time"] = float(game_state.get("sim_time", 0.0)) + delta
+    for peer_id in player_states:
+        var state: Dictionary = player_states[peer_id]
+        var pos := Vector3(state.get("position", Vector3.ZERO))
+        var vel := Vector3(state.get("velocity", Vector3.ZERO))
+        state["position"] = pos + vel * delta
+        player_states[peer_id] = state
+
 func _server_tick(delta: float) -> void:
     tick_counter += 1
 
@@ -343,104 +359,125 @@ extends Node
 var state_history: Array = []
 var max_history_size: int = 120  # 保存 2 秒（60 FPS）
 
-# 玩家状态
+# 玩家状态（键为 peer_id: int）
 var player_histories: Dictionary = {}
+var _tick: int = 0
 
-func _ready():
-    pass
+func _process(_delta: float) -> void:
+    _tick += 1
 
-func save_state(player_id: String, state: Dictionary):
-    # 保存当前状态到历史
+func get_server_tick() -> int:
+    return _tick
+
+func save_state(player_id: int, state: Dictionary) -> void:
     if not player_histories.has(player_id):
         player_histories[player_id] = []
-    
-    var history = player_histories[player_id]
-    
+
+    var history: Array = player_histories[player_id]
     history.append({
         "state": state.duplicate(),
         "tick": get_server_tick(),
-        "timestamp": Time.get_ticks_msec()
+        "timestamp": Time.get_ticks_msec(),
     })
-    
-    # 清理过期历史
     while history.size() > max_history_size:
         history.pop_front()
 
-func process_client_input(player_id: String, input: Dictionary):
-    var input_tick = input.tick
-    var current_tick = get_server_tick()
-    
-    # 检查输入是否过期
+func process_client_input(player_id: int, input: Dictionary) -> void:
+    var input_tick := int(input.get("tick", 0))
+    var current_tick := get_server_tick()
+
+    # 检查输入是否过期、是否已有该玩家历史
     if current_tick - input_tick > max_history_size:
         print("Input too old, ignoring")
         return
-    
-    # 找到输入对应的历史状态
-    var history = player_histories[player_id]
-    var base_state = _find_state_at_tick(history, input_tick)
-    
-    if not base_state:
-        # 状态已过期，使用当前状态
-        base_state = history[-1] if history.size() > 0 else null
-    
-    # 回滚到历史状态
-    _restore_player_state(player_id, base_state["state"])
-    
-    # 重新执行从历史 tick 到当前的所有输入
+    if not player_histories.has(player_id):
+        return
+    var history: Array = player_histories[player_id]
+    if history.is_empty():
+        return
+
+    # 找到输入对应的历史状态（找不到则用最近一条）
+    var base_entry: Dictionary = _find_state_at_tick(history, input_tick)
+    if base_entry.is_empty():
+        return
+
+    # 回滚到历史状态，重放中间输入，再应用本次输入
+    _restore_player_state(player_id, base_entry["state"] as Dictionary)
     _replay_inputs(player_id, input_tick, current_tick)
-    
-    # 应用客户端输入
     _apply_input(player_id, input)
-    
-    # 保存新状态
+
     save_state(player_id, _get_player_state(player_id))
-    
-    # 发送校正给客户端
     _send_correction_to_client(player_id)
 
 func _find_state_at_tick(history: Array, target_tick: int) -> Dictionary:
-    # 二分查找目标 tick 的状态
+    var closest: Dictionary = {}
+    var min_diff := INF
     for state_entry in history:
-        if state_entry["tick"] == target_tick:
-            return state_entry
-    
-    # 如果找不到精确匹配，找最近的
-    var closest = null
-    var min_diff = INF
-    
-    for state_entry in history:
-        var diff = abs(state_entry["tick"] - target_tick)
+        var entry_d: Dictionary = state_entry
+        var tick_v := int(entry_d.get("tick", 0))
+        if tick_v == target_tick:
+            return entry_d
+        var diff := absf(float(tick_v - target_tick))
         if diff < min_diff:
             min_diff = diff
-            closest = state_entry
-    
+            closest = entry_d
     return closest
 
-func _restore_player_state(player_id: String, state: Dictionary):
-    var player = get_player_node(player_id)
-    if player:
-        player.global_transform.origin = Vector3(
-            state.position_x,
-            state.position_y,
-            state.position_z
-        )
-        player.velocity = Vector3(
-            state.velocity_x,
-            state.velocity_y,
-            state.velocity_z
-        )
+func get_player_node(player_id: int) -> Node:
+    return get_node_or_null("Players/%d" % player_id)
 
-func _replay_inputs(player_id: String, from_tick: int, to_tick: int):
-    # 重新执行中间的所有输入
-    # 这需要服务器存储所有输入
+func _restore_player_state(player_id: int, state: Dictionary) -> void:
+    var player := get_player_node(player_id) as Node3D
+    if player == null:
+        return
+    player.global_position = Vector3(
+        float(state.get("position_x", 0.0)),
+        float(state.get("position_y", 0.0)),
+        float(state.get("position_z", 0.0))
+    )
+    var vel := Vector3(
+        float(state.get("velocity_x", 0.0)),
+        float(state.get("velocity_y", 0.0)),
+        float(state.get("velocity_z", 0.0))
+    )
+    player.set("velocity", vel)
+
+func _get_player_state(player_id: int) -> Dictionary:
+    var player := get_player_node(player_id) as Node3D
+    if player == null:
+        return {}
+    var pos := player.global_position
+    var vel := Vector3(player.get("velocity"))
+    return {
+        "position_x": pos.x, "position_y": pos.y, "position_z": pos.z,
+        "velocity_x": vel.x, "velocity_y": vel.y, "velocity_z": vel.z,
+    }
+
+func _apply_input(player_id: int, input: Dictionary) -> void:
+    var state := _get_player_state(player_id)
+    if state.is_empty():
+        return
+    var move_dir := Vector3(float(input.get("right", 0.0)), 0.0, float(input.get("forward", 0.0))).normalized()
+    var vel := move_dir * float(input.get("speed", 6.0))
+    state["velocity_x"] = vel.x
+    state["velocity_y"] = vel.y
+    state["velocity_z"] = vel.z
+    var player := get_player_node(player_id)
+    if player:
+        player.set("velocity", vel)
+
+func _replay_inputs(_player_id: int, _from_tick: int, _to_tick: int) -> void:
+    # 按服务器缓存的逐帧输入重放（输入缓存由会话层提供）
     pass
 
-func _send_correction_to_client(player_id: String):
-    var player = get_player_node(player_id)
-    var state = _get_player_state(player_id)
-    
-    # 发送权威状态给客户端
-    rpc_id(player_id, "_receive_server_state", state)
+func _send_correction_to_client(player_id: int) -> void:
+    var state := _get_player_state(player_id)
+    if not state.is_empty():
+        rpc_id(player_id, &"_receive_server_state", state)
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_server_state(_state_data: Dictionary) -> void:
+    pass
 ```
 
 ---
@@ -502,6 +539,12 @@ func _record_all_players():
         
         # 清理过期历史
         _cleanup_history(player_id)
+
+func _get_hitbox_data(player: Node) -> Dictionary:
+    # 记录历史命中盒中心与近似半径（实际项目可从碰撞形状读取精确尺寸）
+    var p3d := player as Node3D
+    var center: Vector3 = p3d.global_position if p3d else Vector3.ZERO
+    return {"center": center, "radius": 0.5}
 
 func _cleanup_history(player_id: String):
     var history = player_history[player_id]
@@ -650,23 +693,42 @@ func validate_player_action(player_id: String, action: Dictionary) -> bool:
     
     return true
 
+func _get_or_create_metrics(player_id: String) -> Dictionary:
+    if not player_metrics.has(player_id):
+        player_metrics[player_id] = {
+            "last_position": Vector3.ZERO,
+            "last_timestamp": 0,
+            "last_speed": 0.0,
+            "last_shot_timestamp": 0,
+        }
+    return player_metrics[player_id]
+
+func _validate_interaction(player_id: String, action: Dictionary) -> bool:
+    # 交互频率限制：与上次交互至少间隔 200ms（示意阈值）
+    var metrics := _get_or_create_metrics(player_id)
+    var ts := int(action.get("timestamp", 0))
+    var last_ts := int(metrics.get("last_interact_timestamp", 0))
+    if ts - last_ts < 200:
+        _flag_player(player_id, "interact_spam")
+        return false
+    metrics["last_interact_timestamp"] = ts
+    return true
+
 func _validate_movement(player_id: String, action: Dictionary) -> bool:
-    var metrics = _get_or_create_metrics(player_id)
-    
-    # 速度检查
-    var distance = action.new_position.distance_to(metrics.last_position)
-    var time_delta = (action.timestamp - metrics.last_timestamp) / 1000.0
-    
-    if time_delta > 0:
-        var speed = distance / time_delta
-        
-        if speed > max_speed:
-            print("Speed hack detected: ", speed)
-            _flag_player(player_id, "speed_hack")
-            return false
-    
+    var metrics := _get_or_create_metrics(player_id)
+    var distance: float = Vector3(action["new_position"]).distance_to(Vector3(metrics["last_position"]))
+    var time_delta: float = (float(action["timestamp"]) - float(metrics["last_timestamp"])) / 1000.0
+    if time_delta <= 0.0:
+        return false
+    var speed := distance / time_delta
+
+    if speed > max_speed:
+        print("Speed hack detected: ", speed)
+        _flag_player(player_id, "speed_hack")
+        return false
+
     # 加速度检查
-    var acceleration = (speed - metrics.last_speed) / time_delta
+    var acceleration := (speed - float(metrics["last_speed"])) / time_delta
     
     if abs(acceleration) > max_acceleration:
         print("Acceleration hack detected: ", acceleration)
@@ -674,9 +736,9 @@ func _validate_movement(player_id: String, action: Dictionary) -> bool:
         return false
     
     # 更新指标
-    metrics.last_position = action.new_position
-    metrics.last_speed = speed
-    metrics.last_timestamp = action.timestamp
+    metrics["last_position"] = action["new_position"]
+    metrics["last_speed"] = speed
+    metrics["last_timestamp"] = action["timestamp"]
     
     return true
 

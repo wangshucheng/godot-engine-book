@@ -348,7 +348,8 @@ extends Node3D
 
 const CHUNK_SIZE := 32.0
 const GRID := 24
-const TREE_MESH := preload("res://meshes/tree.tscn")
+# MultiMesh.mesh 要的是 Mesh 资源而不是 PackedScene；在编辑器中拖入网格资源（也可用 load() 按路径加载 .tres）
+@export var tree_mesh: Mesh
 
 var _chunks: Dictionary = {}
 
@@ -360,11 +361,13 @@ func _build() -> void:
 				add_child(chunk)
 
 func _make_chunk(gx: int, gz: int) -> Node:
+	if tree_mesh == null:
+		return null
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.instance_count = 64
-	mm.mesh = TREE_MESH
+	mm.mesh = tree_mesh
 
 	var count := 0
 	var origin := Vector3(gx * CHUNK_SIZE, 0.0, gz * CHUNK_SIZE)

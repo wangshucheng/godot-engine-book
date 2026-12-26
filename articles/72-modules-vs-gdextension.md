@@ -534,7 +534,11 @@ windows.release.x86_64 = { "res://bin/soundfx.dll": "" }
 extends Node
 
 func _ready() -> void:
-    var player := AudioFXPlayer.new()
+    # AudioFXPlayer 由本篇 GDExtension 注册；用 ClassDB.instantiate 动态实例化避免未加载扩展时静态编译失败
+    var player = ClassDB.instantiate("AudioFXPlayer")
+    if player == null:
+        push_warning("AudioFXPlayer 未注册，请先构建并加载扩展")
+        return
     add_child(player)
     player.volume = 0.8
     player.playback_finished.connect(_on_playback_finished)

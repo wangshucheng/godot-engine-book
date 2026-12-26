@@ -829,15 +829,21 @@ SDFGI 在场景中布置一批探针，每个探针记录周围若干个方向�
 extends CompositorEffect
 
 func _render_callback(effect_callback_type: int, render_data: RenderData) -> void:
-    # effect_callback_type 一定等于你在 effect_callback_type 里指定的那个
-    var rsb := render_data.get_render_scene_buffers()
-    var color := rsb.get_texture("render_buffers", "color")
-    # …在这里用 RenderingDevice 录制你自己的 pass
+    # effect_callback_type 等于你在 effect_callback_type 属性里指定的回调阶段
+    var rsb := render_data.get_render_scene_buffers() as RenderSceneBuffersRD
+    if rsb == null:
+        return
+    var color: RID = rsb.get_texture("render_buffers", "color")
+    # 在这里用 RenderingDevice 录制你自己的 pass（color 即颜色缓冲纹理 RID）
+    pass
 
-# 挂到环境上
-var compositor := Compositor.new()
-compositor.compositor_effects = [my_effect]
-environment.compositor = compositor
+# 挂到 WorldEnvironment 节点上：compositor 是 WorldEnvironment / Camera3D 的成员，不在 Environment 资源上
+func attach_to_environment(wenv: WorldEnvironment, effect: CompositorEffect) -> void:
+    if wenv == null or effect == null:
+        return
+    var compositor := Compositor.new()
+    compositor.compositor_effects = [effect]
+    wenv.compositor = compositor
 ```
 
 **五个回调点**（`CompositorEffect.EffectCallbackType`，与 `RenderingServer.CompositorEffectCallbackType` 一一对应）：

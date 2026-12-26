@@ -218,80 +218,22 @@ Godot引擎架构:
 ### 2.2 核心组件
 
 ```gdscript
-# 核心组件
+# 核心组件速查（Godot 4.7.2 真实属性/方法名；用常量字典表达，避免遮蔽内置类名或写非 GDScript 的 {} 类体）
 class_name CoreComponents
 
-# 1. Node类
-class Node {
-    # 基础节点类
-    var name: String
-    var owner: Node
-    var scene_file_path: String
-}
+extends RefCounted
 
-# 2. Control类
-class Control {
-    # UI控件基类
-    var size: Vector2
-    var rect_position: Vector2
-    var rect_rotation: float
-}
-
-# 3. CanvasLayer类
-class CanvasLayer {
-    # 2D画布层
-    var layer: int
-    var offset: Vector2
-}
-
-# 4. TileMap类
-class TileMap {
-    # 瓦片地图
-    var tile_size: Vector2
-    var tile_set: TileSet
-    var cells: Dictionary
-}
-
-# 5. Mesh类
-class Mesh {
-    # 网格
-    var surfaces: Array
-    var aabb: AABB
-}
-
-# 6. Material类
-class Material {
-    # 材质
-    var shader: Shader
-    var shader_uniforms: Dictionary
-}
-
-# 7. PhysicsBody类
-class PhysicsBody {
-    # 物理体
-    var collision_layer: int
-    var collision_mask: int
-}
-
-# 8. AnimationPlayer类
-class AnimationPlayer {
-    # 动画播放器
-    var animations: Array
-    var playing: bool
-}
-
-# 9. AudioStreamPlayer类
-class AudioStreamPlayer {
-    # 音频播放器
-    var stream: AudioStream
-    var volume: float
-}
-
-# 10. Shader类
-class Shader {
-    # 着色器
-    var code: String
-    var uniforms: Array
+const COMPONENT_CATALOG := {
+    "Node": ["name", "owner", "scene_file_path", "process_mode"],
+    "Control": ["size", "position", "rotation", "modulate", "size_flags_horizontal"],
+    "CanvasLayer": ["layer", "offset", "follow_viewport_enabled"],
+    "TileMapLayer": ["tile_set", "position", "rendering_quadrant_size", "set_cell / get_cell_tile_data"],
+    "Mesh": ["get_surface_count()", "get_aabb()", "surface_get_arrays()"],
+    "Material": ["render_priority", "next_pass", "ShaderMaterial.shader / set_shader_parameter()"],
+    "PhysicsBody3D": ["collision_layer", "collision_mask", "CollisionObject3D.collision_layer"],
+    "AnimationPlayer": ["get_animation_list()", "play()", "current_animation_position"],
+    "AudioStreamPlayer": ["stream", "volume_db", "pitch_scale", "bus"],
+    "Shader": ["code", "resource_path"],
 }
 ```
 
@@ -827,8 +769,8 @@ func plugin_compatibility():
 ### 统计数据
 
 - **总文章数**: 72 篇编号文章 + 4 个附录（共 76 个文件）
-- **总字数**: 正文中文约 21.2 万字（剔除代码围栏后的 CJK 汉字）
-- **代码量**: 31,798 行（带语言标记代码块内的非空行）
+- **总字数**: 正文中文约 21.3 万字（剔除代码围栏后的 CJK 汉字）
+- **代码量**: 32,197 行（带语言标记代码块内的非空行）
 - **图表**: 231 张 ASCII 示意图 + 725 张表格
 - **基线与门禁**: Godot 4.7.2；由 `python tools/verify_book.py` 自动校验 API 存在性、结构与统计读数
 

@@ -311,6 +311,8 @@ func _write_text(path: String, content: String) -> void:
 @tool
 class_name ToolTemplateCreator
 
+extends CoreTemplateCreator
+
 func create_tool_template(template_path: String) -> bool:
     _create_directory(template_path)
     _create_tool_file(template_path)
@@ -396,6 +398,8 @@ func _run():
 @tool
 class_name ResourceTemplateCreator
 
+extends CoreTemplateCreator
+
 func create_resource_template(template_path: String) -> bool:
     _create_directory(template_path)
     _create_resource_plugin_file(template_path)
@@ -480,6 +484,8 @@ func _parse_property(object, type, name, hint_type, hint_string, usage_flags, wi
 # 工作流模板创建
 @tool
 class_name WorkflowTemplateCreator
+
+extends CoreTemplateCreator
 
 func create_workflow_template(template_path: String) -> bool:
     _create_directory(template_path)
@@ -570,6 +576,8 @@ class StateMachine extends RefCounted:
 # UI模板创建
 @tool
 class_name UITemplateCreator
+
+extends CoreTemplateCreator
 
 func create_ui_template(template_path: String) -> bool:
     _create_directory(template_path)

@@ -203,16 +203,18 @@ env.glow_map_strength = 0.8
 shader_type spatial;
 render_mode unshaded;
 
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
 uniform float bloom_threshold = 1.0;
 uniform float bloom_intensity = 0.5;
-uniform float bloom_blur = 1.0;
+uniform float bloom_blur = 0.0;
 
 void fragment() {
-    vec4 color = texture(TEXTURE, UV);
+    // TEXTURE 是 canvas_item 内建量；spatial 材质用自己的 uniform sampler2D 采样表面贴图
+    vec4 color = textureLod(albedo_tex, UV, bloom_blur);
 
-    // 提取高光
+    // 提取亮度超过阈值的高光部分
     float brightness = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
-    vec3 bloom = max(color.rgb - bloom_threshold, vec3(0.0));
+    vec3 bloom = color.rgb * max(brightness - bloom_threshold, 0.0);
 
     // 应用强度
     bloom *= bloom_intensity;
@@ -222,7 +224,7 @@ void fragment() {
 }
 ```
 
-> ⚠️ 这段代码是**材质着色器**，不是后处理 pass：它作用在**某一个物体**的表面上，不是作用在整帧画面上。要对整帧做泛光，用 `Environment.glow_enabled` / `glow_intensity`，或者用第 8 节的 Compositor。
+> ⚠️ 这段代码是**材质着色器**，不是后处理 pass：它作用在**某一个物体**的表面上，不是作用在整帧画面上，因此把表面贴图放在显式声明的 `albedo_tex` uniform 上（`TEXTURE` 内建采样器只存在于 `canvas_item` 着色器），需在材质的 Inspector 里绑定贴图。要对整帧做泛光，用 `Environment.glow_enabled` / `glow_intensity`，或者用第 8 节的 Compositor。
 
 ---
 
@@ -514,17 +516,27 @@ func _render_callback(effect_callback_type: int, render_data: RenderData) -> voi
 ```gdscript
 extends Node
 
-func attach_compositor_to_scene() -> void:
-    # 2) 在场景里挂上 Compositor
-    var compositor := Compositor.new()
-    var effect := preload("res://effects/my_effect.gd").new()
+func attach_compositor_to_scene(effect_script_path: String = "res://effects/my_effect.gd") -> void:
+    # 用 load() 运行时加载读者项目里的自定义 CompositorEffect 脚本（路径可按工程修改）
+    var eff_script := load(effect_script_path) as GDScript
+    if eff_script == null:
+        push_error("找不到自定义 CompositorEffect 脚本：" + effect_script_path)
+        return
+    var effect := eff_script.new() as CompositorEffect
+    if effect == null:
+        push_error("该脚本未继承 CompositorEffect：" + effect_script_path)
+        return
     effect.effect_callback_type = CompositorEffect.EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
     effect.needs_normal_roughness = true      # 需要法线/粗糙度缓冲
     effect.needs_motion_vectors = true        # 需要运动矢量缓冲
-    compositor.compositor_effects = [effect]  # 4.3 只有这一个成员
-    $Camera3D.compositor = compositor
-    # 或：
-    $WorldEnvironment.compositor = compositor
+
+    var compositor := Compositor.new()
+    compositor.compositor_effects = [effect]
+    if is_inside_tree():
+        var cam := get_node_or_null("Camera3D") as Camera3D
+        if cam:
+            cam.compositor = compositor
+        # 也可挂到 WorldEnvironment.compositor
 ```
 
 底层对应的渲染服务器接口是 `RenderingServer.compositor_create()`、`RenderingServer.compositor_set_compositor_effects()`、`RenderingServer.compositor_effect_create()`、`RenderingServer.compositor_effect_set_callback()`、`RenderingServer.compositor_effect_set_enabled()`、`RenderingServer.compositor_effect_set_flag()`；相机侧的挂载是 `RenderingServer.camera_set_compositor()`，场景侧是 `RenderingServer.scenario_set_compositor()`。

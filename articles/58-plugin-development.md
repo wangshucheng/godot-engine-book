@@ -206,10 +206,11 @@ func write_plugin_setting(key: String, value: Variant) -> void:
     var settings := EditorInterface.get_editor_settings()
     settings.set_setting("plugins/my_plugin/%s" % key, value)
 
-func request_resource_preview(path: String) -> void:
+func request_resource_preview(path: String, receiver: Object, callback_method: StringName = &"_on_preview_ready") -> void:
+    # queue_resource_preview 收 4 个必填参数：路径、接收对象、回调方法名(StringName)、用户数据
     var previewer := EditorInterface.get_resource_previewer()
-    if previewer:
-        previewer.queue_resource_preview(path)
+    if previewer and receiver:
+        previewer.queue_resource_preview(path, receiver, callback_method, null)
 ```
 
 > **机制说明**：`EditorPlugin.add_inspector_plugin()` / `add_import_plugin()` /
@@ -324,14 +325,18 @@ extends EditorPlugin
 
 # 单例名：其它插件/脚本通过 Engine.get_singleton("PluginHub") 或直接
 # 把该脚本设为 Autoload 后按名字访问
-const HUB_SCRIPT := preload("res://addons/plugin_hub/plugin_hub.gd")
+var hub_script_path: String = "res://addons/plugin_hub/plugin_hub.gd"
 
 var _hub: Node
 
 func _enter_tree() -> void:
     # 方式一：add_autoload_singleton() 把脚本注册为 Autoload 单例
     # （等价于在「项目设置 → 自动加载」里添加一行）
-    add_autoload_singleton("PluginHub", HUB_SCRIPT)
+    # add_autoload_singleton 第二个参数是脚本路径字符串（不是 Script 对象）；用 load 检查存在性避免 preload 解析期绑死路径
+    if not ResourceLoader.exists(hub_script_path):
+        push_error("插件中枢脚本不存在：" + hub_script_path)
+        return
+    add_autoload_singleton("PluginHub", hub_script_path)
     _hub = get_node_or_null("/root/PluginHub")
 
     # 方式二：监听编辑器设置的任意变化信号
@@ -593,11 +598,11 @@ func _install_files(files: Array, plugin_path: String) -> bool:
     # 正确做法：用标志位累加，循环结束后再 return。
     var all_ok := true
     for file in files:
-        var file_path := plugin_path + "/" + file["path"]
+        var file_path: String = plugin_path + "/" + str(file["path"])
         var file_content: String = file["content"]
 
         # 目标目录可能还不存在
-        var dir_path := file_path.get_base_dir()
+        var dir_path: String = file_path.get_base_dir()
         if not DirAccess.dir_exists_absolute(dir_path):
             DirAccess.make_dir_recursive_absolute(dir_path)
 
@@ -768,7 +773,7 @@ const REQUIRED_PLUGINS := ["my_dependency"]
 func _enter_tree() -> void:
     for dep in REQUIRED_PLUGINS:
         if not EditorInterface.is_plugin_enabled(dep):
-            push_warning("插件 %s 需要先启用依赖插件：%s" % [get_plugin_name(), dep])
+            push_warning("插件 %s 需要先启用依赖插件：%s" % [_get_plugin_name(), dep])
 ```
 
 ---
@@ -901,11 +906,11 @@ func _ready():
 
 func _check_for_updates():
     # 检查更新：本地版本从 plugin.cfg 读，线上版本用 HTTPRequest 查
-    var local_version := _get_installed_version(get_plugin_name())
-    var remote_version := _get_remote_version(get_plugin_name())
+    var local_version := _get_installed_version(_get_plugin_name())
+    var remote_version := _get_remote_version(_get_plugin_name())
     if remote_version.is_empty() or remote_version == local_version:
         return
-    print("插件 %s 有新版本：%s → %s" % [get_plugin_name(), local_version, remote_version])
+    print("插件 %s 有新版本：%s → %s" % [_get_plugin_name(), local_version, remote_version])
 
 func _get_installed_version(dir_name: String) -> String:
     # ⚠️ plugin.cfg 是 INI 格式，用 JSON.parse() 读一定失败，必须用 ConfigFile

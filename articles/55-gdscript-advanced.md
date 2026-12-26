@@ -180,18 +180,14 @@ func get_all_properties(obj: Object) -> Array:
     return properties
 
 # 动态创建类
-func create_dynamic_class(class_name: String, base_class: GDScript):
-    var script = GDScript.new()
-    script.source_code = """
-extends %s
-
-class_name %s
-
-var custom_var: int = 0
-
-func custom_method():
-    print("Custom method called")
-""" % [base_class.resource_path.get_file().replace(".gd", ""), class_name]
+func create_dynamic_class(base_class: String = "RefCounted") -> GDScript:
+    # 运行时用 GDScript.new() 拼源码时不能声明 class_name（引擎会拒绝动态注册全局类名）；
+    # 形参也不能命名为关键字 class_name。
+    var script := GDScript.new()
+    script.source_code = (
+        "extends %s\n\nvar custom_var: int = 0\n\nfunc custom_method() -> void:\n    print(\"Custom method called\")\n"
+        % base_class
+    )
     script.reload()
     return script
 
@@ -561,7 +557,7 @@ func _initialize_pool():
         parent.add_child(instance)
         pool.append(instance)
 
-func get() -> Node:
+func get_object() -> Node:
     for instance in pool:
         if not instance.is_inside_tree() or not instance.visible:
             instance.visible = true
@@ -588,7 +584,7 @@ func get_available_count() -> int:
 
 # 使用示例
 # var bullet_pool = ObjectPoolPattern.new(bullet_scene, 50, self)
-# var bullet = bullet_pool.get()
+# var bullet = bullet_pool.get_object()
 # bullet.global_position = player_position
 # bullet.shoot(direction)
 # 子弹完成后：bullet_pool.return_to_pool(bullet)
@@ -669,6 +665,8 @@ class_name PerformanceBestPractices
 
 extends Node
 
+signal some_signal
+
 # 1. 避免在 _process 中创建对象
 var cached_array: Array = []
 
@@ -704,12 +702,19 @@ func string_concatenation():
     # var result = "Player " + "John" + " has " + str(100) + " points"
 
 # 4. 信号连接优化
-var is_connected: bool = false
+var _signal_connected: bool = false
+
+func process_item(_item: Variant) -> void:
+    # 示例元素处理函数：按实际业务实现
+    pass
+
+func my_handler() -> void:
+    print("some_signal handled")
 
 func connect_once():
-    if not is_connected:
+    if not _signal_connected:
         some_signal.connect(my_handler)
-        is_connected = true
+        _signal_connected = true
 
 # 5. 节点查找缓存
 #    （同一脚本只能有一个 _process，缓存写法这里单列成函数示意）
@@ -761,6 +766,8 @@ class PlayerHealth:
 signal player_died
 signal player_won
 
+var player_health: int = 100
+
 func check_game_state():
     if player_health <= 0:
         player_died.emit()
@@ -770,7 +777,7 @@ class GameService:
     func do_something():
         pass
 
-class Player:
+class PlayerAgent:
     var service: GameService
     
     func _init(svc: GameService):
@@ -785,6 +792,10 @@ var enemy_stats: Dictionary = {
     "advanced": {"health": 50, "damage": 15},
     "boss": {"health": 500, "damage": 50}
 }
+
+func apply_damage_to_player(amount: int) -> void:
+    player_health = maxi(0, player_health - amount)
+    check_game_state()
 
 func create_enemy(type: String):
     var stats = enemy_stats.get(type, {"health": 10, "damage": 5})
@@ -1017,7 +1028,7 @@ func _ready():
     else:
         queue_free()
 
-static def get_instance() -> EventBus:
+static func get_instance() -> EventBus:
     return instance
 ```
 

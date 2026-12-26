@@ -222,11 +222,11 @@ func set_volume(volume: float):
 func set_pitch(pitch: float):
     pitch_scale = pitch
 
-func set_attenuation_model(model: int):
+func apply_attenuation_model(model: int):
     # 衰减模型是枚举，见 §5.2
     attenuation_model = model
 
-func set_max_distance(distance: float):
+func apply_max_distance(distance: float):
     max_distance = distance
 ```
 
@@ -342,7 +342,7 @@ func initialize_audio_buses():
     for bus_name in bus_names:
         if audio_server.get_bus_index(bus_name) == -1:
             audio_server.add_bus()
-            var idx := audio_server.bus_count - 1
+            var idx: int = audio_server.bus_count - 1
             audio_server.set_bus_name(idx, bus_name)
 
 func set_bus_volume(bus_name: String, volume: float):
@@ -440,6 +440,19 @@ func update_bus_settings():
             audio_server.set_bus_mute(bus_idx, mute)
         
         idx += 1
+
+func set_bus_volume(bus_name: String, volume: float) -> void:
+    # 同步本地设置表与实际总线音量（AudioServer 线性音量 0~1 转 dB）
+    bus_settings[bus_name]["volume"] = volume
+    var bus_idx := AudioServer.get_bus_index(bus_name)
+    if bus_idx != -1:
+        AudioServer.set_bus_volume_db(bus_idx, linear_to_db(volume))
+
+func set_bus_mute(bus_name: String, mute: bool) -> void:
+    bus_settings[bus_name]["mute"] = mute
+    var bus_idx := AudioServer.get_bus_index(bus_name)
+    if bus_idx != -1:
+        AudioServer.set_bus_mute(bus_idx, mute)
 
 func set_master_volume(volume: float):
     # 设置主音量
@@ -604,11 +617,11 @@ func update_parameters():
     wet = clamp(wet, 0.0, 1.0)
     dry = clamp(dry, 0.0, 1.0)
 
-func set_room_size(size: float):
+func apply_room_size(size: float):
     # 设置房间大小（0~1）
     room_size = clamp(size, 0.0, 1.0)
 
-func set_damping(damp: float):
+func apply_damping(damp: float):
     # 设置阻尼（0~1）—— 引擎属性名是 damping，没有 dampening
     damping = clamp(damp, 0.0, 1.0)
 

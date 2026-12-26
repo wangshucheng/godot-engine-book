@@ -416,6 +416,7 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 extends RigidBody2D
 
 @export var thrust := 0.0
+@export var jump_impulse: float = 12.0
 var _pending_jump := false
 
 # 正确示范：冲量用于一次性事件，力用于持续推力
@@ -450,6 +451,12 @@ extends Area2D
 func _ready() -> void:
     body_entered.connect(_on_body_entered)   # 物理体进入
     area_entered.connect(_on_area_entered)   # 其他区域进入
+
+func _on_body_entered(body: Node2D) -> void:
+    print("物理体进入：", body.name)
+
+func _on_area_entered(area: Area2D) -> void:
+    print("区域进入：", area.name)
 ```
 
 | 属性 | 说明 |
@@ -477,6 +484,8 @@ func _ready() -> void:
 ```gdscript
 # 伤害区（Area2D）
 extends Area2D
+
+@export var damage: int = 10
 
 func _ready() -> void:
 	monitoring = true      # 我要检测玩家进来
@@ -682,7 +691,7 @@ func _physics_process(_delta: float) -> void:
 	if collision == null:
 		return
 	var body_rid := collision.get_collider_rid()
-	var tile_layer := $TileMapLayer
+	var tile_layer := $TileMapLayer as TileMapLayer
 	if tile_layer.has_body_rid(body_rid):
 		var coords := tile_layer.get_coords_for_body_rid(body_rid)
 		print("踩到了格子：", coords)
@@ -709,6 +718,8 @@ extends CharacterBody2D
 @export var jump_velocity := -420.0
 @export var acceleration := 2400.0
 @export var friction := 3000.0
+@export var coyote_time: float = 0.12
+@export var jump_buffer: float = 0.12
 
 var _coyote := 0.0
 var _buffer := 0.0

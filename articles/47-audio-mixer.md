@@ -313,7 +313,7 @@ func initialize_audio_buses():
     for bus_name in ["Music", "SFX"]:
         if audio_server.get_bus_index(bus_name) == -1:
             audio_server.add_bus()
-            var idx := audio_server.bus_count - 1
+            var idx: int = audio_server.bus_count - 1
             audio_server.set_bus_name(idx, bus_name)
     
     # 设置初始音量
@@ -827,7 +827,7 @@ func initialize_basic_mixer():
     for bus_name in ["Music", "SFX"]:
         if audio_server.get_bus_index(bus_name) == -1:
             audio_server.add_bus()
-            var idx := audio_server.bus_count - 1
+            var idx: int = audio_server.bus_count - 1
             audio_server.set_bus_name(idx, bus_name)
     
     # 设置音量
@@ -873,7 +873,7 @@ func initialize_advanced_mixer():
     for bus_name in ["Music", "SFX", "Voice", "Ambient", "UI"]:
         if audio_server.get_bus_index(bus_name) == -1:
             audio_server.add_bus()
-            var idx := audio_server.bus_count - 1
+            var idx: int = audio_server.bus_count - 1
             audio_server.set_bus_name(idx, bus_name)
     
     # 添加效果器

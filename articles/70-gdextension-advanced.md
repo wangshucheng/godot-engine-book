@@ -477,9 +477,14 @@ if (timer_node->is_connected("timeout", callable_mp(this, &WaveEmitter::on_timer
 ```gdscript
 extends Node
 
-@onready var emitter: WaveEmitter = $WaveEmitter
+# WaveEmitter 由本篇 GDExtension 注册：不标静态类型 + get_node_or_null，
+# 使脚本在未编译扩展的工程中也能通过静态编译
+@onready var emitter = get_node_or_null("WaveEmitter")
 
 func _ready() -> void:
+    if emitter == null:
+        push_warning("场景中找不到 WaveEmitter 节点（请先构建并加载扩展）")
+        return
     # 方式一：直接连接
     emitter.burst_finished.connect(_on_burst_finished)
     # 方式二：带连接标志（一次性）
@@ -1325,9 +1330,13 @@ wave-plugin.zip
 extends EditorPlugin
 
 func _enter_tree() -> void:
-    var icon := preload("res://addons/wave/icons/wave_emitter.svg")
-    # add_custom_type 需要 Script 参数，因此用极简 GDScript 类承接图标展示
-    add_custom_type("WaveEmitter", "Node2D", preload("res://addons/wave/wave_emitter_alias.gd"), icon)
+    # 图标与承接脚本路径按读者工程实际文件加载；load 避免文件未就位时解析期 preload 报错
+    var icon := load("res://addons/wave/icons/wave_emitter.svg") as Texture2D
+    var alias_script := load("res://addons/wave/wave_emitter_alias.gd") as GDScript
+    if icon == null or alias_script == null:
+        push_error("图标或承接脚本不存在，跳过注册 WaveEmitter 自定义类型")
+        return
+    add_custom_type("WaveEmitter", "Node2D", alias_script, icon)
 
 func _exit_tree() -> void:
     remove_custom_type("WaveEmitter")

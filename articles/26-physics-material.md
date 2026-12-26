@@ -519,9 +519,9 @@ static func get_cached_material(name: String) -> PhysicsMaterial:
 
 static func _create_material(name: String) -> PhysicsMaterial:
     match name:
-        "ice": return PhysicsMaterialLibrary.create_ice()
-        "rubber": return PhysicsMaterialLibrary.create_rubber()
-        "wood": return PhysicsMaterialLibrary.create_wood()
+        "ice": return FrictionPresets.create_ice()
+        "rubber": return FrictionPresets.create_rubber()
+        "wood": return FrictionPresets.create_wood()
         _: return PhysicsMaterial.new()
 ```
 

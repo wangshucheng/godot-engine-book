@@ -515,9 +515,10 @@ Node *Node::get_node_or_null(const NodePath &p_path) const {
 ```gdscript
 extends Node
 
-# ✅ 第一次查找后把引用存下来，后续直接用
+# ✅ 在 _ready() 里第一次查找后把引用存下来，后续直接用
 # 不写死成 Node：update() 是 Player 自己的方法，写成 Node 的话静态检查直接报错。
-var player = get_node("World/Player")
+# 不在成员默认值里调 get_node()（_ready 前场景节点尚未就绪，会触发警告视为错误）。
+var player
 
 func _ready() -> void:
     player = get_node("World/Player")

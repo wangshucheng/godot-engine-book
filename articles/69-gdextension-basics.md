@@ -836,7 +836,10 @@ scons platform=windows target=template_release   # release 构建，导出项目
 extends Node
 
 func _ready():
-	var s = Summator.new()
+	var s = ClassDB.instantiate("Summator")  # 由 C++ 扩展/模块运行期注册；ClassDB.instantiate 避免未加载扩展时编译失败
+	if s == null:
+		push_warning("Summator 尚未注册，请先加载对应扩展/模块")
+		return
 	s.add(10)
 	s.add(20)
 	s.add(30)

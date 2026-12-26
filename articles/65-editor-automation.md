@@ -417,12 +417,12 @@ func _get_all_scenes() -> PackedStringArray:
 func _validate_scene(scene_path: String) -> Array:
     var errors: Array = []
 
-    var packed := load(scene_path)
+    var packed := load(scene_path) as PackedScene
     if packed == null:
         errors.append("无法加载场景")
         return errors
 
-    var root := packed.instantiate()
+    var root: Node = packed.instantiate()
     _check_missing_nodes(root, errors)
     _check_script_errors(root, errors)
     _check_performance_issues(root, errors)
@@ -440,7 +440,7 @@ func _check_missing_nodes(node: Node, errors: Array) -> void:
         _check_missing_nodes(child, errors)
 
 func _check_script_errors(node: Node, errors: Array) -> void:
-    var script := node.get_script()
+    var script: Script = node.get_script()
     if script:
         if not script.can_instantiate():
             errors.append("脚本错误：%s" % script.resource_path)
@@ -977,11 +977,11 @@ func _list_scenes() -> PackedStringArray:
     return scenes
 
 func _validate_scene(path: String) -> bool:
-    var packed := load(path)
+    var packed := load(path) as PackedScene
     if packed == null:
         push_error("无法加载：" + path)
         return false
-    var root := packed.instantiate()
+    var root: Node = packed.instantiate()
     var ok := root != null
     if root:
         root.queue_free()
@@ -1029,7 +1029,13 @@ res://addons/my_plugin/
 # ⚠️ 用 --script 启动的脚本必须继承 SceneTree 或 MainLoop
 extends SceneTree
 
-const Rules := preload("res://addons/my_plugin/core/rules.gd")
+# 示例规则类：也可替换为 preload("res://你的规则脚本.gd") 加载工程内已存在的脚本
+class Rules:
+    static func evaluate(element: String) -> String:
+        match element:
+            "fire": return "weak"
+            "water": return "strong"
+            _: return "none"
 
 func _init() -> void:
     var failures := 0

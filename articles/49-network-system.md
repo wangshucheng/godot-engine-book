@@ -367,7 +367,7 @@ var port: int = 9999
 func _ready():
     server = UDPServer.new()
 
-func _process(delta):
+func _process(_delta: float):
     # UDPServer 自身只有 poll / listen / take_connection / stop / is_listening /
     # get_local_port / is_connection_available 这几个方法；
     # 收包要用 take_connection() 拿到的 PacketPeerUDP。
@@ -379,6 +379,7 @@ func _process(delta):
         var key := "%s:%d" % [conn.get_packet_ip(), conn.get_packet_port()]
         clients[key] = conn
         print("New UDP peer: ", key)
+        _on_client_connected(key)
 
     # 处理数据包
     for key in clients.keys():
@@ -412,12 +413,12 @@ func send_to_all(data: PackedByteArray):
     for peer_key in clients.keys():
         clients[peer_key].put_packet(data)
 
-func _on_packet_received(peer: int, packet: PackedByteArray):
-    if not clients.has(peer):
-        clients[peer] = true
-        _on_client_connected(peer)
-    
-    print("Received from peer ", peer, ": ", packet.size(), " bytes")
+func _on_packet_received(peer: PacketPeerUDP, packet: PackedByteArray) -> void:
+    var peer_key := "%s:%d" % [peer.get_packet_ip(), peer.get_packet_port()]
+    print("Received from ", peer_key, ": ", packet.size(), " bytes")
+
+func _on_client_connected(peer_key: String) -> void:
+    print("Client connected: ", peer_key)
 ```
 
 ### 3.3 UDP 游戏同步示例
@@ -784,8 +785,8 @@ func _ready():
     add_child(http_request)
     http_request.request_completed.connect(_on_request_completed)
 
-func get(endpoint: String):
-    # GET 请求
+func get_json(endpoint: String) -> void:
+    # GET 请求（命名为 get_json，避免覆盖 Object.get 导致签名不匹配）
     _pending_endpoint = endpoint
     http_request.request(base_url + endpoint)
 
@@ -811,7 +812,7 @@ func delete(endpoint: String):
 func _on_request_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray):
     var json = JSON.new()
     var error = json.parse(body.get_string_from_utf8())
-    var data = json.data if error == OK else {}
+    var data: Dictionary = json.data if (error == OK and json.data is Dictionary) else {}
     
     # HTTPRequest 4.3 只提供 request/request_raw/cancel_request/get_downloaded_bytes/
     # get_body_size/get_http_client_status/set_* ，没有 get_requested_url()；
@@ -1225,6 +1226,8 @@ func print_stats():
 # 网络数据压缩
 class_name NetworkDataCompressor
 
+extends Node
+
 static func compress_data(data: PackedByteArray) -> PackedByteArray:
     # 压缩数据
     return data.compress(FileAccess.COMPRESSION_DEFLATE)
@@ -1390,7 +1393,7 @@ func create_server(port: int, max_clients: int = 32):
 func join_server(ip: String, port: int):
     basic_network.join_server(ip, port)
 
-func disconnect():
+func disconnect_network() -> void:
     basic_network.disconnect_from_network()
 
 func send_compressed_data(data: Variant, peer_id: int = 0):
@@ -1440,8 +1443,8 @@ func create_server(port: int, max_clients: int = 32):
 func join_server(ip: String, port: int):
     advanced_system.join_server(ip, port)
 
-func disconnect():
-    advanced_system.disconnect()
+func disconnect_network() -> void:
+    advanced_system.disconnect_network()
 
 func send_data(data: Variant, peer_id: int = 0):
     # 发送数据

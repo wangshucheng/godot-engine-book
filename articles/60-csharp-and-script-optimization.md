@@ -105,16 +105,21 @@ public partial class PlayerController : CharacterBody2D
         // 获取输入
         var direction = Input.GetAxis("ui_left", "ui_right");
         
+        // Vector2 是值类型，Velocity 属性返回的是副本：先拷到局部变量修改，最后整体赋回 Velocity
+        // （不能直接写 Velocity += ... 或 Velocity.X = ...，C# 会报 CS1612）
+        var velocity = Velocity;
+
         // 应用重力
         if (!IsOnFloor())
-            Velocity += new Vector2(0, (float)ProjectSettings.GetSetting("physics/2d/default_gravity")) * (float)delta;
-        
+            velocity += new Vector2(0, (float)ProjectSettings.GetSetting("physics/2d/default_gravity")) * (float)delta;
+
         // 跳跃
         if (Input.IsActionJustPressed("ui_accept") && IsOnFloor())
-            Velocity = new Vector2(Velocity.X, JumpVelocity);
-        
+            velocity.Y = JumpVelocity;
+
         // 移动
-        Velocity.X = direction * Speed;
+        velocity.X = direction * Speed;
+        Velocity = velocity;
         MoveAndSlide();
     }
     
@@ -252,12 +257,15 @@ public partial class PlayerController : CharacterBody2D
 // C# 调用 GDScript
 using Godot;
 
-public class GameManager : Node
+public partial class GameManager : Node
 {
     public void CallGDScript()
     {
         var gdScript = GD.Load<GDScript>("res://GameLogic.gd");
-        var instance = gdScript.New();
+        // GDScript.New() 返回 Variant，需用 As<Node>()（或 As<GodotObject>()）转成对象引用后才能 Call/Get
+        var instance = gdScript.New().As<Node>();
+        if (instance == null)
+            return;
         
         // 调用 GDScript 方法
         instance.Call("StartGame");
@@ -275,8 +283,9 @@ public class GameManager : Node
 using Godot;
 using System.Collections.Generic;
 
-public class DataExchange : Node
+public partial class DataExchange : Node
 {
+    // 注：GDScript.New() 返回 Variant，统一用 .As<Node>() 取回 Node 引用后再 Call
     // 传递基本类型
     public void PassPrimitives()
     {
@@ -285,8 +294,8 @@ public class DataExchange : Node
         string text = "Hello";
         Vector3 position = new Vector3(1, 2, 3);
         
-        var gdScript = GD.Load<GDScript>("res://Receiver.gd").New();
-        gdScript.Call("ReceiveData", number, pi, text, position);
+        var receiver = GD.Load<GDScript>("res://Receiver.gd").New().As<Node>();
+        receiver.Call("ReceiveData", number, pi, text, position);
     }
     
     // 传递数组
@@ -295,8 +304,8 @@ public class DataExchange : Node
         int[] numbers = new int[] { 1, 2, 3, 4, 5 };
         string[] names = new string[] { "Alice", "Bob", "Charlie" };
         
-        var gdScript = GD.Load<GDScript>("res://Receiver.gd").New();
-        gdScript.Call("ReceiveArrays", numbers, names);
+        var receiver = GD.Load<GDScript>("res://Receiver.gd").New().As<Node>();
+        receiver.Call("ReceiveArrays", numbers, names);
     }
     
     // 传递字典
@@ -309,8 +318,8 @@ public class DataExchange : Node
             ["health"] = 100.0f
         };
         
-        var gdScript = GD.Load<GDScript>("res://Receiver.gd").New();
-        gdScript.Call("ReceiveDictionary", dict);
+        var receiver = GD.Load<GDScript>("res://Receiver.gd").New().As<Node>();
+        receiver.Call("ReceiveDictionary", dict);
     }
     
     // 传递 Godot 对象
@@ -318,8 +327,8 @@ public class DataExchange : Node
     {
         var player = GetNode<CharacterBody2D>("Player");
         
-        var gdScript = GD.Load<GDScript>("res://Receiver.gd").New();
-        gdScript.Call("ReceiveObject", player);
+        var receiver = GD.Load<GDScript>("res://Receiver.gd").New().As<Node>();
+        receiver.Call("ReceiveObject", player);
     }
 }
 ```
@@ -484,15 +493,25 @@ func _print_statistics():
             data["total_time"] / 1000.0
         ])
 
-# 使用示例
-func update_game_logic():
-    $ScriptProfiler.start_profile("update_enemies")
+# 使用示例（直接调用本分析器自身接口）
+func update_game_logic() -> void:
+    start_profile("update_enemies")
     _update_enemies()
-    $ScriptProfiler.end_profile("update_enemies")
-    
-    $ScriptProfiler.start_profile("update_physics")
+    end_profile("update_enemies")
+
+    start_profile("update_physics")
     _update_physics()
-    $ScriptProfiler.end_profile("update_physics")
+    end_profile("update_physics")
+
+func _update_enemies() -> void:
+    for e in get_tree().get_nodes_in_group("enemies"):
+        if e.has_method("tick_ai"):
+            e.call("tick_ai")
+
+func _update_physics() -> void:
+    for b in get_tree().get_nodes_in_group("custom_physics"):
+        if b.has_method("tick_body"):
+            b.call("tick_body")
 ```
 
 ### 3.2 常见性能陷阱
@@ -789,6 +808,7 @@ public class PathFinder
 ```csharp
 // C# 示例：复杂数据结构
 using Godot;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 

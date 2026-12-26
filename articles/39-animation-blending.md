@@ -447,6 +447,8 @@ func clear_cache() -> void:
 # 动画混合LOD：按距离切换到更简单的混合结构
 class_name AnimationBlendLOD
 
+extends Node
+
 @export var tree: AnimationTree
 @export var lod_distances: Array = [10, 30, 50]
 
@@ -471,6 +473,8 @@ func update_lod(camera_position: Vector2, character: Node2D):
 ```gdscript
 # 动画混合压缩：减少混合树里同时参与求值的输入数
 class_name AnimationBlendCompressor
+
+extends Node
 
 @export var tree: AnimationTree
 @export var max_inputs: int = 2

@@ -417,7 +417,7 @@ void vertex() {
 }
 
 void fragment() {
-    ALBEDO = vec3(v_face_id % 2);
+    ALBEDO = vec3(float(v_face_id % 2));  // GDShader 没有 vec3(int) 重载，先转 float
 }
 ```
 

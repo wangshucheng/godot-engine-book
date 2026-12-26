@@ -427,6 +427,8 @@ EPA 算法步骤:
 
 class_name EPAAlgorithm
 
+extends RefCounted
+
 # 碰撞结果
 class CollisionResult:
     var is_colliding: bool = false
@@ -435,82 +437,84 @@ class CollisionResult:
     var contact_point: Vector3 = Vector3.ZERO
 
 # EPA 主算法（简化版）
-static func get_collision_info(simplex: Array, 
-                               shape_a: Array, 
+static func get_collision_info(simplex: Array,
+                               shape_a: Array,
                                shape_b: Array,
                                max_iterations: int = 100) -> CollisionResult:
-    
-    var result = CollisionResult.new()
-    
-    # 从单纯形构建初始多面体
-    var polytope = simplex.duplicate()
-    
+    var result := CollisionResult.new()
+    var polytope: Array = simplex.duplicate()
+
     for i in range(max_iterations):
-        # 找到离原点最近的面
-        var closest_face = find_closest_face(polytope)
-        
-        if not closest_face:
+        var face_info: Dictionary = find_closest_face(polytope)
+        if face_info.is_empty():
             break
-        
-        # 计算面的法线
-        var normal = calculate_face_normal(closest_face)
-        
-        # 在法线方向寻找支撑点
-        var support_point = GJKAlgorithm.minkowski_support(shape_a, shape_b, normal)
-        
-        # 检查是否收敛
-        var distance = support_point.dot(normal)
-        
-        if abs(distance - closest_face.distance) < 0.001:
-            # 收敛
+
+        var normal: Vector3 = face_info["normal"]
+        var face_dist: float = float(face_info["distance"])
+        var support_point: Vector3 = GJKAlgorithm.minkowski_support(shape_a, shape_b, normal)
+        var distance: float = support_point.dot(normal)
+
+        if absf(distance - face_dist) < 0.001:
             result.is_colliding = true
-            result.penetration_depth = closest_face.distance
+            result.penetration_depth = face_dist
             result.contact_normal = normal
-            result.contact_point = calculate_contact_point(closest_face, shape_a, shape_b)
+            result.contact_point = calculate_contact_point(face_info["verts"] as Array, shape_a, shape_b)
             break
-        
-        # 添加支撑点到多面体
+
         polytope.append(support_point)
-    
+
     return result
 
-# 找到离原点最近的面
+# 找到离原点最近的三角形面（教学简化：从多面体顶点中取候选三元组）
 static func find_closest_face(polytope: Array) -> Dictionary:
-    # 简化实现：假设 polytope 是四面体
     if polytope.size() < 4:
-        return null
-    
-    var closest_face = null
-    var min_distance = INF
-    
-    # 遍历所有可能的面（四面体有 4 个面）
-    # ... 实现略复杂，省略 ...
-    
-    return closest_face
+        return {}
 
-# 计算面的法线
+    var indices: Array = [
+        Vector3i(0, 1, 2), Vector3i(0, 1, 3), Vector3i(0, 2, 3), Vector3i(1, 2, 3),
+    ]
+    var best_dist := INF
+    var best: Dictionary = {}
+
+    for tri in indices:
+        var iv: Vector3i = tri
+        var i2 := mini(iv.z, polytope.size() - 1)
+        var i1 := mini(iv.y, polytope.size() - 1)
+        var i0 := mini(iv.x, polytope.size() - 1)
+        var verts: Array = [Vector3(polytope[i0]), Vector3(polytope[i1]), Vector3(polytope[i2])]
+        var n: Vector3 = calculate_face_normal(verts)
+        var dist: float = absf(n.dot(verts[0]))
+        if dist < best_dist:
+            best_dist = dist
+            best = {"verts": verts, "normal": n, "distance": dist}
+
+    return best
+
+# 计算面的法线（单位向量）
 static func calculate_face_normal(face: Array) -> Vector3:
     if face.size() < 3:
         return Vector3.ZERO
-    
-    var edge1 = face[1] - face[0]
-    var edge2 = face[2] - face[0]
-    
-    var normal = edge1.cross(edge2).normalized()
-    
-    # 确保法线指向原点
-    if normal.dot(-face[0]) < 0:
-        normal = -normal
-    
-    return normal
+    var v0 := Vector3(face[0])
+    var edge1 := Vector3(face[1]) - v0
+    var edge2 := Vector3(face[2]) - v0
+    var n := edge1.cross(edge2)
+    if n.length_squared() < 0.00000001:
+        return Vector3.ZERO
+    n = n.normalized()
+    if n.dot(-v0) < 0.0:
+        n = -n
+    return n
 
-# 计算接触点
-static func calculate_contact_point(face: Dictionary, 
-                                    shape_a: Array, 
-                                    shape_b: Array) -> Vector3:
-    # 接触点是两个形状在碰撞点上的平均位置
-    # ... 实现复杂，省略 ...
-    return Vector3.ZERO
+# 计算接触点：取碰撞面顶点与两形状支撑中点的均值（简化）
+static func calculate_contact_point(face: Array,
+                                    _shape_a: Array,
+                                    _shape_b: Array) -> Vector3:
+    if face.is_empty():
+        return Vector3.ZERO
+    var acc := Vector3.ZERO
+    for p in face:
+        acc += Vector3(p)
+    return acc / float(face.size())
 ```
 
 #### 算法性能对比

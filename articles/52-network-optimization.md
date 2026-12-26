@@ -141,7 +141,7 @@ func record_rtt(rtt_ms: float):
 func _calculate_bandwidth():
     # 计算带宽：用**真实经过的时间**做分母，不能拿配置值当实际耗时
     var now_ms := Time.get_ticks_msec()
-    var elapsed_seconds := max(0.001, float(now_ms - _last_sample_ms) / 1000.0)
+    var elapsed_seconds := maxf(0.001, float(now_ms - _last_sample_ms) / 1000.0)
     var sent_bps = (current_session.bytes_sent * 8) / elapsed_seconds
     var received_bps = (current_session.bytes_received * 8) / elapsed_seconds
     
@@ -592,6 +592,8 @@ static func _measure_ping(ip: String, port: int) -> float:
 # 预测优化
 class_name PredictionOptimizer
 
+extends Node
+
 var prediction_history: Array = []
 var max_history: int = 20
 
@@ -639,6 +641,8 @@ func get_optimal_prediction_factor() -> float:
 ```gdscript
 # 插值优化
 class_name InterpolationOptimizer
+
+extends Node
 
 @export var default_buffer_time_ms: int = 100
 @export var min_buffer_time_ms: int = 50

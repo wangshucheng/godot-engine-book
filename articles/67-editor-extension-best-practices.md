@@ -82,7 +82,7 @@ class CustomEditorDock extends Control:
 class ResourceProcessor extends RefCounted:
     pass
 
-class SceneValidator extends RefCounted:
+class NamingExampleValidator extends RefCounted:
     pass
 
 # 信号命名
@@ -333,6 +333,10 @@ func expensive_calculation(input: Variant) -> Variant:
     if not calculation_cache.has(input):
         calculation_cache[input] = _do_expensive_calculation(input)
     return calculation_cache[input]
+
+func _do_expensive_calculation(input: Variant) -> Variant:
+    # 示例计算：用 SHA-256 摘要代替实际重计算，按业务替换
+    return str(input).sha256_text()
 
 func clear_calculation_cache() -> void:
     calculation_cache.clear()
@@ -612,6 +616,9 @@ func _process(_delta: float) -> void:
     if Input.is_action_just_pressed("my_plugin_action") and _is_action_enabled():
         _on_action()
 
+func _on_action() -> void:
+    print("Custom plugin action triggered")
+
 func _is_action_enabled() -> bool:
     # EditorInterface 在 4.2+ 是全局单例
     return EditorInterface.get_edited_scene_root() != null
@@ -635,6 +642,14 @@ class_name ErrorHandling
 extends RefCounted
 
 # 1. 用错误码 + push_error 报告失败
+func _dangerous_operation() -> Error:
+    # 示例：模拟可能失败的原生操作返回 Error 枚举
+    return OK
+
+func _do_operation() -> Variant:
+    # 示例：成功返回数据，失败返回 null
+    return "operation_result"
+
 func safe_operation() -> Error:
     var error := _dangerous_operation()
     if error != OK:
@@ -654,7 +669,7 @@ func validate_input(value: int) -> void:
     assert(value <= 100, "Value must be <= 100")
 
 # 4. 使用自定义错误类型
-#    ⚠️ 内部类的 extends 必须写在同一行
+#    内部类的 extends 可写同一行或下一行缩进，这里用同一行写法
 class CustomError extends RefCounted:
 
     var message: String
@@ -1412,7 +1427,10 @@ func _load_editor_settings() -> void:
     # ⚠️ EditorSettings.new() 造出来的是与编辑器无关的普通实例，
     #    写进去不会落盘，编辑器也读不到。
     var settings := EditorInterface.get_editor_settings()
-    var theme := settings.get_setting(NS + "theme", "Default")
+    # EditorSettings.get_setting() 只收 1 个参数（与 ProjectSettings.get_setting 带默认值不同）：
+    var theme := "Default"
+    if settings.has_setting(NS + "theme"):
+        theme = str(settings.get_setting(NS + "theme"))
     print("上次使用的面板主题：", theme)
 
 func _save_editor_settings() -> void:
