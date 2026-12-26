@@ -500,7 +500,7 @@ scons platform=windows target=template_debug -j8
 [configuration]
 
 entry_symbol = "audio_fx_library_init"
-compatibility_minimum = "4.3"
+compatibility_minimum = "4.7.2"
 reloadable = true
 
 [libraries]
@@ -522,7 +522,7 @@ windows.release.x86_64 = { "res://bin/soundfx.dll": "" }
 
 三个字段值得强调：
 
-- `compatibility_minimum`：声明扩展要求的最低 Godot 版本，防止旧版本引擎误载新扩展。本书基线是 4.3，所以写 `"4.3"`——用 4.3 分支的 godot-cpp 构建却声明兼容 4.1，等于对引擎谎报了自己的 ABI 边界。
+- `compatibility_minimum`：声明扩展要求的**最低运行引擎版本下限**，防止旧版本引擎误载新扩展。注意它与「本书基线」是两个概念：基线是本书编写与源码核对的固定版本（4.7.2），`compatibility_minimum` 是写给用户引擎看的加载门槛。本例按本书 4.7.2 基线与对应 godot-cpp 构建，所以写 `"4.7.2"`——若用 4.7 分支 godot-cpp 构建却声明兼容 `"4.1"`，等于对引擎谎报了自己的 ABI 边界；若只用旧版 API 并改用对应旧分支 godot-cpp 构建，才可相应调低该下限。
 - `reloadable = true`：debug 构建下，重新编译后编辑器自动热重载扩展，免重启——这是 GDExtension 迭代效率高的关键一环。
 - `[dependencies]`：声明随扩展一起打包的第三方动态库，导出项目时引擎只会带出当前平台需要的文件，不会把 Windows 的 `.dll` 塞进 Linux 包。
 

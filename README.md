@@ -30,7 +30,7 @@
 
 | 指标 | 数值 | 统计口径 |
 | ---------- | --------- | --------- |
-| **正文中文字数** | 约 212,131 字 | 剔除代码围栏后的 CJK 汉字（U+4E00–U+9FFF） |
+| **正文中文字数** | 约 212,494 字 | 剔除代码围栏后的 CJK 汉字（U+4E00–U+9FFF） |
 | **代码行数** | 31,798 行 | **带语言标记**的代码块内的非空行（不含围栏本身） |
 | **代码块数** | 1,547 个 | 全部 ``` 代码围栏（其中带语言标记的另计） |
 | **示意图 / 表格** | 231 / 725 | 示意图=含制表符画框线的图示块；表格=正文中的 Markdown 表格 |
@@ -306,6 +306,8 @@ grep -r "动画混合" .
 
 ## 🔗 相关链接
 
+- **参与贡献与写作规范**: [CONTRIBUTING.md](CONTRIBUTING.md)
+- **质量门禁工具说明**: [tools/README.md](tools/README.md)
 - **Godot 官网**: <https://godotengine.org/>
 - **Godot 文档**: <https://docs.godotengine.org/>
 - **Godot 中文文档**: <https://docs.godotengine.org/zh-cn/stable/>

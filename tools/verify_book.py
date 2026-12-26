@@ -809,6 +809,60 @@ def check_tail_sections(book: Book, name: str, text: str):
         book.add("structure", "error", name, 1, "篇末缺少「Godot 版本」尾注")
 
 
+def check_prereq_refs(book: Book, name: str, text: str, h1_by_num: dict):
+    """校验非附录篇目前置知识里的「第 N 篇/章」引用：
+       - 首处文章引用必须用「第 N 篇」，不能用「第 N 章」；
+         其后指向该文内部小节的「第 X 章 / X.Y 节」允许保留；
+       - 篇号必须存在于 1～72；
+       - 「第 N 篇《标题》」中的书名号标题须是目标 H1 标题的子串。
+    """
+    if name.startswith("appendix-") or not h1_by_num:
+        return
+    head_lines = strip_fenced(text).split("\n")[:40]
+    for ln in head_lines:
+        if "前置知识" not in ln:
+            continue
+        refs = list(re.finditer(r"第\s*(\d+)\s*(篇|章)", ln))
+        if not refs:
+            continue
+        if refs[0].group(2) == "章":
+            book.add("structure", "error", name, 1,
+                     f"前置知识首处文章引用应写「第 N 篇」而非「第 N 章」：{refs[0].group(0)}")
+        for m in refs:
+            if m.group(2) != "篇":
+                continue
+            num = int(m.group(1))
+            if num not in h1_by_num:
+                book.add("structure", "error", name, 1,
+                         f"前置知识引用了不存在的篇号「第 {num} 篇」")
+                continue
+            after = ln[m.end():]
+            mt = re.match(r"\s*《([^》]+)》", after)
+            if mt:
+                title = mt.group(1)
+                if title not in h1_by_num[num]:
+                    book.add("structure", "error", name, 1,
+                             f"前置知识书名号标题《{title}》与第 {num} 篇真实标题"
+                             f"「{h1_by_num[num]}」不符")
+
+
+BASELINE_STALE_RE = re.compile(
+    r"(?:本书|本文|全书|版本)?基线(?:是|为|：)\s*(?:Godot\s*)?4\.3\b"
+)
+LATEST_STALE_RE = re.compile(r"4\.7\.2\s*(?:为|是)\s*(?:当前)?最新稳定版")
+
+
+def check_baseline_consistency(book: Book, name: str, text: str):
+    """拦截过时的 4.3 基线声明与把 4.7.2 误称为当前最新稳定版的表述（正文去围栏后检查）。"""
+    prose = strip_fenced(text)
+    for m in BASELINE_STALE_RE.finditer(prose):
+        book.add("structure", "error", name, prose[:m.start()].count("\n") + 1,
+                 f"残留过时的 4.3 基线声明：{m.group(0)}（全书固定基线为 Godot 4.7.2）")
+    for m in LATEST_STALE_RE.finditer(prose):
+        book.add("structure", "error", name, prose[:m.start()].count("\n") + 1,
+                 f"过时最新版表述：{m.group(0)}（截至 2026-12 官方最新稳定版为 Godot 4.8，本书固定基线为 4.7.2）")
+
+
 ROOT_LINK_FILES = ("README.md", "_cover.md", "_sidebar.md", "CONTRIBUTING.md", "index.html")
 
 
@@ -819,6 +873,8 @@ def rule_structure(book: Book, articles):
         if os.path.exists(path):
             content = io.open(path, encoding="utf-8", newline="").read()
             check_local_links(book, root_file, content, tracked=tracked)
+            if root_file in ("README.md", "_cover.md"):
+                check_baseline_consistency(book, root_file, content)
             cr_count = content.count("\r")
             if cr_count:
                 book.add("structure", "error", root_file, 1,
@@ -827,6 +883,13 @@ def rule_structure(book: Book, articles):
     sb_files, _ = parse_sidebar(io.open(os.path.join(ROOT, "_sidebar.md"), encoding="utf-8").read()) \
         if os.path.exists(os.path.join(ROOT, "_sidebar.md")) else ([], [])
     art_names = [n for n, _ in articles]
+    h1_by_num = {}
+    for _n, _t in articles:
+        for _l in _t.split("\n"):
+            _m = re.match(r"# 第 (\d+) 篇：(.*)", _l)
+            if _m:
+                h1_by_num[int(_m.group(1))] = _m.group(2)
+                break
     if sb_files and (len(sb_files) != len(set(sb_files)) or set(sb_files) != set(art_names)):
         book.add("structure", "error", "_sidebar.md", 1,
                  "_sidebar.md 收录的文章文件集合与实际 articles/ 文件不一致或有重复")
@@ -851,6 +914,8 @@ def rule_structure(book: Book, articles):
                      f"文件含 {text.count(chr(13))} 处 CR 行尾字符（统一要求 LF 行尾）")
         check_article_h1_headings(book, name, text)
         check_front_matter(book, name, text)
+        check_prereq_refs(book, name, text, h1_by_num)
+        check_baseline_consistency(book, name, text)
         check_prev_next(book, name, text, sb_files)
         check_tail_sections(book, name, text)
 
@@ -2475,7 +2540,45 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
         else:
             print("[ ok ] " + desc)
 
-    total_checks = len(SELFTEST_CASES) + len(extra_cases) + len(extra_ml) + len(allow_cases) + len(syntax_self_cases) + len(struct_self_cases) + len(stats_self_cases)
+    t9_h1_map = {1: "Godot 引擎概述", 11: "Godot 渲染架构概述", 23: "Godot 物理架构概述"}
+    t9_self_cases = [
+        ("前置知识首处写第 23 章被抓",
+         lambda: _run_struct(lambda b: check_prereq_refs(b, "24-a.md", "> **前置知识**: 第 23 章 Godot 物理架构概述\n", t9_h1_map)), True),
+        ("前置知识篇引用正确且内部小节保留章不误报",
+         lambda: _run_struct(lambda b: check_prereq_refs(b, "14-a.md", "> **前置知识**：第 11 篇《Godot 渲染架构概述》第 8 章「渲染线程模型与帧管线」。\n", t9_h1_map)), False),
+        ("前置知识书名号标题与目标 H1 不符被抓",
+         lambda: _run_struct(lambda b: check_prereq_refs(b, "14-a.md", "> **前置知识**：第 11 篇《Godot 渲染架构总览》第 8 章\n", t9_h1_map)), True),
+        ("前置知识引用不存在篇号被抓",
+         lambda: _run_struct(lambda b: check_prereq_refs(b, "14-a.md", "> **前置知识**：第 99 篇《不存在》\n", t9_h1_map)), True),
+        ("无前置知识行时不由该函数重复报（由 check_front_matter 负责）",
+         lambda: _run_struct(lambda b: check_prereq_refs(b, "14-a.md", "# 第 14 篇：X\n", t9_h1_map)), False),
+        ("本书基线是 4.3 被抓",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "本书基线是 4.3，所以写 4.3。")), True),
+        ("本文基线是 4.3 被抓",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "**本文基线是 4.3**；后续看编辑器。")), True),
+        ("版本基线 Godot 4.3 被抓",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "*本表对应全书版本基线：Godot 4.3（4.x 通用）*")), True),
+        ("4.7.2 冒充当前最新稳定版被抓",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "4.7.2 为当前最新稳定版")), True),
+        ("固定基线 4.7.2 与 4.8 最新稳定版区分不误报",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "本书基线固定为 4.7.2；截至 2026-12 官方当前最新稳定版为 Godot 4.8（2026 年 12 月发布）。")), False),
+        ("历史版本 ABI 对比提 4.3 不误报",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "针对 4.3 编译的扩展可在 4.4 运行；本书基线 4.7.2 已包含该接口。")), False),
+    ]
+    for desc, fn, expect_hit in t9_self_cases:
+        try:
+            res = fn()
+            bad = ((len(res) > 0) != expect_hit)
+        except Exception as exc:
+            bad = True
+            desc = desc + " (异常: " + str(exc) + ")"
+        if bad:
+            print("[FAIL] Task 9 自检: " + desc)
+            failures += 1
+        else:
+            print("[ ok ] " + desc)
+
+    total_checks = len(SELFTEST_CASES) + len(extra_cases) + len(extra_ml) + len(allow_cases) + len(syntax_self_cases) + len(struct_self_cases) + len(stats_self_cases) + len(t9_self_cases)
 
     print(f"\n自检: {total_checks - failures}/{total_checks} 通过")
     return 1 if failures else 0
