@@ -2,6 +2,7 @@
 
 > **本章导读**：场景树是 Godot 一切行为的落点——节点生命周期、信号传播、场景切换都发生在其中。
 > 本章从源码层面解析三个核心类：`Node`（生命周期与父子关系）、`SceneTree`（场景管理与切换）、`PackedScene`（序列化与实例化），并给出与 Unity Transform 层级在结构、性能、体验上的对照，最后收在七条实战最佳实践与常见陷阱上。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：第 2 篇《Godot vs Unity：架构设计深度对比》
 > **难度**：进阶。
 
@@ -514,9 +515,10 @@ Node *Node::get_node_or_null(const NodePath &p_path) const {
 ```gdscript
 extends Node
 
-# ✅ 第一次查找后把引用存下来，后续直接用
+# ✅ 在 _ready() 里第一次查找后把引用存下来，后续直接用
 # 不写死成 Node：update() 是 Player 自己的方法，写成 Node 的话静态检查直接报错。
-var player = get_node("World/Player")
+# 不在成员默认值里调 get_node()（_ready 前场景节点尚未就绪，会触发警告视为错误）。
+var player
 
 func _ready() -> void:
     player = get_node("World/Player")
@@ -1328,7 +1330,7 @@ SceneTree (管理)
 
 ---
 
-**上一篇**: [第 2 篇：Godot vs Unity：架构设计深度对比](/articles/02-godot-vs-unity-architecture.md)
+**上一篇**: [第 2 篇：Godot vs Unity：架构设计深度对比](/articles/02-godot-vs-unity-architecture.md)  
 **下一篇**: [第 4 篇：Godot 内存管理机制深度解析](/articles/04-memory-management.md)
 
 ---

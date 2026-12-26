@@ -1,7 +1,7 @@
 # 第 50 篇：网络通信协议
 
 > **本卷定位**: 第六卷 网络系统（5 篇）  
-> **前置知识**: 第 49 章 网络系统  
+> **前置知识**: 第 49 篇 网络系统  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
 ---
@@ -99,7 +99,8 @@ func send_data(data: PackedByteArray) -> Error:
 
 func send_string(data: String) -> Error:
     # 发送字符串
-    return tcp.put_string(data)
+    tcp.put_string(data)
+    return OK
 
 func receive_data() -> PackedByteArray:
     # 接收数据
@@ -115,7 +116,7 @@ func receive_string() -> String:
 func get_connection_state() -> int:
     return connection_state
 
-func is_connected() -> bool:
+func is_tcp_connected() -> bool:
     return connection_state == State.CONNECTED
 ```
 
@@ -1364,13 +1365,13 @@ func run_all_tests():
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,600 字（不含代码块）（不含代码块）*  
+*字数：约 1,600 字（不含代码块）*  
 *状态：✅ 完成*  
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 
-**上一篇**: [第 49 篇：网络系统](/articles/49-network-system.md)
+**上一篇**: [第 49 篇：网络系统](/articles/49-network-system.md)  
 **下一篇**: [第 57 篇：权威服务器架构](/articles/57-authoritative-server.md)
 ---
 

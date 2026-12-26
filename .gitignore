@@ -33,3 +33,8 @@ public/
 
 # 依赖
 node_modules/
+
+# AI 工具本地记忆与计划工作区（不入库）
+.codebuddy/
+.superpowers/
+.worktrees/

@@ -1,7 +1,7 @@
 # 第 47 篇：音频混合器
 
 > **本卷定位**: 第五卷 音频系统（6 篇）  
-> **前置知识**: 第 46 章 音频播放器  
+> **前置知识**: 第 46 篇 音频播放器  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -313,7 +313,7 @@ func initialize_audio_buses():
     for bus_name in ["Music", "SFX"]:
         if audio_server.get_bus_index(bus_name) == -1:
             audio_server.add_bus()
-            var idx := audio_server.bus_count - 1
+            var idx: int = audio_server.bus_count - 1
             audio_server.set_bus_name(idx, bus_name)
     
     # 设置初始音量
@@ -702,6 +702,7 @@ func clear_cache():
 ```gdscript
 # 音频混合器LOD
 class_name AudioMixerLOD
+extends Node
 
 @export var lod_distances: Array = [10, 30, 50]
 @export var lod_effects: Array = ["simple", "medium", "complex"]
@@ -826,7 +827,7 @@ func initialize_basic_mixer():
     for bus_name in ["Music", "SFX"]:
         if audio_server.get_bus_index(bus_name) == -1:
             audio_server.add_bus()
-            var idx := audio_server.bus_count - 1
+            var idx: int = audio_server.bus_count - 1
             audio_server.set_bus_name(idx, bus_name)
     
     # 设置音量
@@ -872,7 +873,7 @@ func initialize_advanced_mixer():
     for bus_name in ["Music", "SFX", "Voice", "Ambient", "UI"]:
         if audio_server.get_bus_index(bus_name) == -1:
             audio_server.add_bus()
-            var idx := audio_server.bus_count - 1
+            var idx: int = audio_server.bus_count - 1
             audio_server.set_bus_name(idx, bus_name)
     
     # 添加效果器
@@ -1025,13 +1026,13 @@ func print_stats():
 
 ---
 
-**上一篇**: [第 46 篇：音频播放器](/articles/46-audio-player.md)
+**上一篇**: [第 46 篇：音频播放器](/articles/46-audio-player.md)  
 **下一篇**: [第 48 篇：音频效果器](/articles/48-audio-effects.md)
 
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,600 字（不含代码块）（不含代码块）*  
+*字数：约 1,600 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

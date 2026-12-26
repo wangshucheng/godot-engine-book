@@ -1,7 +1,7 @@
 # 第 30 篇：布料模拟
 
-> **本卷定位**: 第三卷 物理系统（10 篇）  
-> **前置知识**: 第 29 章 流体模拟  
+> **本卷定位**: 第三卷 物理系统（14 篇）  
+> **前置知识**: 第 29 篇 流体模拟  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
 ---
@@ -369,6 +369,19 @@ func handle_box_collision(particle: ClothParticle, collider: Node3D, box: BoxSha
         # 推出粒子
         var global_normal = collider_transform.basis * normal
         particle.global_transform.origin += global_normal * (min_dist + 0.01)
+
+func handle_capsule_collision(particle: ClothParticle, _collider: Node3D, capsule: CapsuleShape3D) -> void:
+    # 胶囊体 = 沿本地 Y 轴的线段加半径膨胀：求线段上最近点，再按半径推出质点
+    var xf: Transform3D = _collider.global_transform
+    var local_pos: Vector3 = xf.affine_inverse() * particle.global_transform.origin
+    var half_seg := maxf(capsule.height * 0.5 - capsule.radius, 0.0)
+    var seg_y := clampf(local_pos.y, -half_seg, half_seg)
+    var closest_on_axis := Vector3(0.0, seg_y, 0.0)
+    var delta := local_pos - closest_on_axis
+    var dist := delta.length()
+    if dist < capsule.radius and dist > 0.00001:
+        var pushed_local := closest_on_axis + delta.normalized() * (capsule.radius + 0.01)
+        particle.global_transform.origin = xf * pushed_local
 
 func handle_sphere_collision(particle: ClothParticle, collider: Node3D, sphere: SphereShape3D):
     var particle_pos = particle.global_transform.origin
@@ -811,7 +824,7 @@ var torn_springs: Array = []
 var is_torn: bool = false
 
 signal cloth_torn
-signal spring_broken
+signal spring_broken(spring_index: int)
 
 func _ready():
     _initialize_cloth()
@@ -889,6 +902,8 @@ func _play_tear_effect(spring):
 
 ### 8.2 撕裂效果可视化
 
+两个类分别保存为 `tear_visual_effects.gd` 与 `tear_edge_highlight.gd`：
+
 ```gdscript
 # 撕裂视觉效果
 class_name TearVisualEffects
@@ -904,7 +919,10 @@ var tear_edges: Array = []
 func play_tear_effect(position: Vector3, normal: Vector3):
     # 粒子效果
     if tear_particles:
-        var particles = tear_particles.instantiate()
+        # 约定 tear_particles 场景根节点为 GPUParticles3D
+        var particles := tear_particles.instantiate() as GPUParticles3D
+        if particles == null:
+            return
         particles.global_transform.origin = position
         particles.look_at(position + normal)
         get_parent().add_child(particles)
@@ -918,7 +936,11 @@ func play_tear_effect(position: Vector3, normal: Vector3):
         get_parent().add_child(player)
         player.play()
         player.finished.connect(func(): player.queue_free())
+```
 
+保存为 `tear_edge_highlight.gd`：
+
+```gdscript
 # 撕裂边缘高亮
 class_name TearEdgeHighlight
 
@@ -1276,6 +1298,17 @@ var current_material: Dictionary = {}
 var transition_progress: float = 0.0
 var is_transitioning: bool = false
 
+func get_current_material_params() -> Dictionary:
+    # 返回当前材质参数快照；首次过渡时给出基准默认值
+    if not current_material.is_empty():
+        return current_material.duplicate()
+    return {
+        "density": 1.0,
+        "stiffness": 1.0,
+        "damping": 0.1,
+        "bending_stiffness": 1.0,
+    }
+
 func change_material(new_material: Dictionary):
     target_material = new_material
     current_material = get_current_material_params()
@@ -1378,7 +1411,7 @@ func on_frozen():
 
 ---
 
-**上一篇**: [第 29 篇：流体模拟](/articles/29-fluid-simulation.md)
+**上一篇**: [第 29 篇：流体模拟](/articles/29-fluid-simulation.md)  
 **下一篇**: [第 31 篇：破坏系统](/articles/31-destruction-systems.md)
 
 ---

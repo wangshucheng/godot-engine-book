@@ -98,6 +98,7 @@
 ```gdscript
 # 动画时间管理
 class_name AnimationTimeManager
+extends Node
 
 @export var playback_speed: float = 1.0
 @export var time_scale: float = 1.0
@@ -134,7 +135,7 @@ extends AnimationPlayer
 
 func _ready():
     # 设置播放器
-    if not animation_name.empty():
+    if not animation_name.is_empty():
         play(animation_name)
 
     # 启用循环
@@ -178,16 +179,17 @@ func stop_animation():
 ```gdscript
 # 动画播放控制
 class_name AnimationPlaybackHelper
+extends Node
 
 @export var animation_player: AnimationPlayer
 @export var animation_name: String
 
 func _ready():
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         animation_player.play(animation_name)
 
 func play():
-    if animation_player and not animation_name.empty():
+    if animation_player and not animation_name.is_empty():
         animation_player.play(animation_name)
 
 func stop():
@@ -228,7 +230,7 @@ extends Node3D
 @export var event_name: String
 
 func _ready():
-    if animation_player and not event_name.empty():
+    if animation_player and not event_name.is_empty():
         animation_player.animation_finished.connect(_on_animation_finished)
         animation_player.animation_started.connect(_on_animation_started)
 
@@ -347,15 +349,16 @@ func build_footstep_animation() -> void:
     var anim := Animation.new()
     anim.length = 1.0
 
-    # 方法轨道：路径是「节点路径:方法名」
+    # 方法轨道：4.x 轨道路径指向节点（如 "."），关键帧值是含 method/args 的字典
     var track := anim.add_track(Animation.TYPE_METHOD)
-    anim.track_set_path(track, NodePath(".:_on_footstep"))
-    anim.track_insert_key(track, 0.25, [get_parent(), "_on_footstep", []])
+    anim.track_set_path(track, NodePath("."))
+    anim.track_insert_key(track, 0.25, {"method": &"_on_footstep", "args": []})
 
     # 音频轨道
     var audio_track := anim.add_track(Animation.TYPE_AUDIO)
     anim.track_set_path(audio_track, NodePath("."))
-    anim.track_insert_key(audio_track, 0.25, [preload("res://footstep.ogg"), 0.0])
+    # 音频轨道关键帧用 [音频流资源, 起始偏移]；用 load() 运行期加载，路径按读者工程修改
+    anim.track_insert_key(audio_track, 0.25, [load("res://footstep.ogg"), 0.0])
 
     # 写回 AnimationLibrary（Godot 4 起动画按库组织）
     var lib := animation_player.get_animation_library("")
@@ -557,7 +560,9 @@ func update_lod(camera_position: Vector3, character: Node3D):
 
     # 更新动画
     if lod_index < lod_animations.size():
-        character.animation_player.play(lod_animations[lod_index])
+        var anim_player := character.get_node_or_null("AnimationPlayer") as AnimationPlayer
+        if anim_player:
+            anim_player.play(StringName(lod_animations[lod_index]))  # Node3D 没有 animation_player 属性，取子节点
 ```
 
 > ⚠️ 示意数据（未附测试环境）：`lod_distances = [10, 30, 50]` 是常见的取值示例，
@@ -572,25 +577,26 @@ class_name AnimationCache
 var cache: Dictionary = {}
 
 func get_animation(anim_name: StringName) -> Animation:
-    if cache.has(anim_name):
-        return cache[anim_name]
+	if cache.has(anim_name):
+		return cache[anim_name]
 
-    var anim := Animation.new()
-    anim.length = 1.0
+	var anim := Animation.new()
+	anim.length = 1.0
 
-    # add_track() 只声明轨道类型；驱动哪个属性由 track_set_path() 决定
-    var track_idx := anim.add_track(Animation.TYPE_TRANSFORM_3D)
-    anim.track_set_path(track_idx, NodePath("Skeleton3D:Root"))
+	# Godot 4 将 3D 位置、旋转、缩放拆成独立轨道（TYPE_POSITION_3D / TYPE_ROTATION_3D / TYPE_SCALE_3D），
+	# 没有合并的 TYPE_TRANSFORM_3D。这里合成骨骼根节点的位置轨道：
+	var track_idx := anim.add_track(Animation.TYPE_POSITION_3D)
+	anim.track_set_path(track_idx, NodePath("Skeleton3D:Root"))
 
-    # 3D 变换轨道的关键帧值固定为 [位置, 旋转(四元数), 缩放]
-    anim.track_insert_key(track_idx, 0.0, [Vector3.ZERO, Quaternion.IDENTITY, Vector3.ONE])
-    anim.track_insert_key(track_idx, 1.0, [Vector3(0, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
+	# 3D 位置轨道关键帧值为 Vector3，用 position_track_insert_key 插入
+	anim.position_track_insert_key(track_idx, 0.0, Vector3.ZERO)
+	anim.position_track_insert_key(track_idx, 1.0, Vector3(0, 1, 0))
 
-    cache[anim_name] = anim
-    return anim
+	cache[anim_name] = anim
+	return anim
 
 func clear_cache() -> void:
-    cache.clear()
+	cache.clear()
 ```
 
 ---
@@ -696,6 +702,8 @@ extends Node2D
 @export var sprite_frames: SpriteFrames
 @export var animated_sprite: AnimatedSprite2D
 
+var manual_progress: float = 0.0  # 外部手动驱动的播放进度（0.0 ~ 1.0）
+
 func _ready() -> void:
     # 帧序列动画属于 AnimatedSprite2D + SpriteFrames；
     # AnimationPlayer 没有 sprite_frames 属性，它驱动的是属性轨道。
@@ -706,9 +714,9 @@ func play_animation(anim_name: StringName) -> void:
     if animated_sprite and animated_sprite.sprite_frames.has_animation(anim_name):
         animated_sprite.play(anim_name)
 
-func update_animation():
-    # is_playing() 是 AnimationPlayer 的方法，Node2D 本身没有
-    if animation_player and animation_player.is_playing():
+func update_animation() -> void:
+    # AnimatedSprite2D 自身的播放状态用 is_playing() 查询
+    if animated_sprite and animated_sprite.is_playing():
         update_sprite()
 
 func update_sprite():
@@ -720,19 +728,17 @@ func update_sprite():
     # 更新精灵
     if not animated_sprite:
         return
-    var anim := get_animation(&"walk")
-    if anim == null:
-        return
-    # 按播放进度换算成帧号。
-    # 注意：AnimatedSprite2D 没有 hframes/vframes，切图信息在 SpriteFrames 上，
-    # 用 sprite_frames.get_frame_count() 取总帧数。
+    # 按进度换算成帧号；get_frame_count(动画名) 必须传入动画名。
+    # AnimatedSprite2D 没有 hframes/vframes，切图信息在 SpriteFrames 上。
     var frames := animated_sprite.sprite_frames
     if frames == null:
         return
-    var total_frames := frames.get_frame_count()
+    var anim_name: StringName = animated_sprite.animation
+    var total_frames: int = frames.get_frame_count(anim_name)
     if total_frames <= 0:
         return
-    var idx := int(current_animation_position * total_frames) % total_frames
+    var clamped_progress := clampf(manual_progress, 0.0, 0.999999)
+    var idx := int(clamped_progress * total_frames) % total_frames
     animated_sprite.frame = idx
 ```
 
@@ -785,7 +791,7 @@ func update_sprite():
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 36 篇：物理调试与问题排查](/articles/36-physics-debugging.md)
+**上一篇**: [第 36 篇：物理调试与问题排查](/articles/36-physics-debugging.md)  
 **下一篇**: [第 38 篇：动画控制器](/articles/38-animation-controller.md)
 
 ---
@@ -795,7 +801,7 @@ func update_sprite():
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,400 字（不含代码块）（不含代码块）*  
+*字数：约 1,400 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

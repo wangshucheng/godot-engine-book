@@ -1,7 +1,7 @@
 # 第 51 篇：网络同步
 
 > **本卷定位**: 第六卷 网络系统（5 篇）  
-> **前置知识**: 第 50 章 网络通信协议  
+> **前置知识**: 第 50 篇 网络通信协议  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
 ---
@@ -115,6 +115,8 @@ class_name MultiplayerExtensionSetup
 
 extends Node
 
+var _scene_api: SceneMultiplayer
+
 func _ready():
     # 场景树当前使用的 MultiplayerAPI（默认是 SceneMultiplayer）
     var api := get_tree().get_multiplayer()
@@ -128,6 +130,7 @@ func _ready():
     # 1) root_path：RPC 节点路径的解析基准。
     #    自定义 MultiplayerAPI（SceneTree.set_multiplayer()）时必须设置，
     #    否则收包会报 "Multiplayer root was not initialized"。
+    _scene_api = scene_api
     scene_api.object_configuration_add(null, ^"/root/Main")
 
     # 2) auth_callback：新 peer 接入时先挂起，等鉴权通过再放行
@@ -145,9 +148,14 @@ func _on_peer_auth(peer_id: int, auth_data: PackedByteArray) -> void:
     # auth_data 里放的是登录令牌之类的凭据
     if _verify_token(auth_data):
         # 放行：引擎会正式把这个 peer 加入已连接列表
-        scene_api.complete_auth(peer_id)
+        if _scene_api:
+            _scene_api.complete_auth(peer_id)
     # 不调用 complete_auth → 超过 auth_timeout 后引擎发
     # peer_authentication_failed 信号并断开该 peer
+
+func _verify_token(auth_data: PackedByteArray) -> bool:
+    # 示例令牌校验：非空且达到最小长度；真实项目应替换为签名/密钥验证
+    return auth_data.size() >= 8
 ```
 
 **`object_configuration_add()` 到底做了什么**
@@ -611,6 +619,12 @@ func _send_input_to_server():
     if local_inputs.size() > 0:
         var input = local_inputs.pop_front()
         _sync_input_to_server.rpc_id(1, input)
+
+@rpc("authority", "call_local", "reliable")
+func _sync_input(input: Dictionary) -> void:
+    # 服务器广播给客户端的输入同步方法
+    remote_inputs.append(input)
+    input_received.emit(input)
 
 # 客户端 → 服务器：mode 只能取 any_peer 或 authority，
 # "server" 并不是合法取值。用 any_peer 让任意客户端都能上报输入，
@@ -1636,13 +1650,13 @@ func _show_hit_effect(hit: Dictionary):
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 4,100 字（不含代码块）（不含代码块）*  
+*字数：约 4,100 字（不含代码块）*  
 *状态：✅ 完成*  
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 
-**上一篇**: [第 57 篇：权威服务器架构](/articles/57-authoritative-server.md)
+**上一篇**: [第 57 篇：权威服务器架构](/articles/57-authoritative-server.md)  
 **下一篇**: [第 52 篇：网络优化](/articles/52-network-optimization.md)
 ---
 

@@ -4,7 +4,7 @@
 > 同时给出三种渲染器（Forward+ / Mobile / Compatibility）在**机制**层面的差异 —— 簇分配、逐对象光照、GLES3 通路 —— 以及各自的能力边界。读完本章，你能读懂 `servers/rendering/` 的目录结构，能按目标平台与画质需求选渲染器，也能用 `RenderingServer` 的同步接口安全地与渲染线程交互。  
 > **前置知识**：第一卷《引擎核心架构》（已完成）；了解 RID 资源句柄的基本概念。  
 > **难度**：⭐⭐⭐⭐ 高级  
-> **本卷定位**：第二卷 渲染系统（12 篇）
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 
 ---
 
@@ -1065,9 +1065,9 @@ func warn_unsupported_features() -> void:
 
 - **官方文档**: [渲染器总览（Renderers）](https://docs.godotengine.org/en/stable/tutorials/rendering/renderers.html)
 - **类参考**: [RenderingServer](https://docs.godotengine.org/en/stable/classes/class_renderingserver.html)、[RenderingDevice](https://docs.godotengine.org/en/stable/classes/class_renderingdevice.html)、[Environment](https://docs.godotengine.org/en/stable/classes/class_environment.html)、[ProjectSettings](https://docs.godotengine.org/en/stable/classes/class_projectsettings.html)
-- **Vulkan 规范**: [Khronos Vulkan Specification](https://www.khronos.org/vulkan/)
+- **Vulkan 规范**: [Khronos Vulkan Specification](https://www.vulkan.org/)
 - **源码位置**: `servers/rendering/`、`servers/rendering/renderer_rd/`、`servers/rendering/renderer_rd/cluster_builder_rd.h`（簇构建）、`drivers/gles3/`（Compatibility 通路）
-- **技术博客**: [Godot 4.0 Rendering Deep Dive](https://godotengine.org/article/godot-4-0-rendering-deep-dive/)
+- **官方博客**: [Optimizing CPU-side Rendering Code](https://godotengine.org/article/rendering-cpu-optimizations/)
 
 ---
 
@@ -1084,12 +1084,12 @@ func warn_unsupported_features() -> void:
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 3,300 字（不含代码块）（不含代码块）*  
+*字数：约 7,100 字（不含代码块）*  
 *状态：✅ 完成*
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 ---
 
-**上一篇**: [第 53 篇：输入系统](/articles/53-input-system.md)
+**上一篇**: [第 53 篇：输入系统](/articles/53-input-system.md)  
 **下一篇**: [第 12 篇：Vulkan 渲染后端深度解析](/articles/12-vulkan-backend.md)

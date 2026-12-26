@@ -1,7 +1,7 @@
 # 第 65 篇：编辑器自动化
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
-> **前置知识**: 第 64 章 编辑器性能调优  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
+> **前置知识**: 第 64 篇 编辑器性能调优  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -59,9 +59,21 @@ func _execute_tasks() -> void:
     _batch_import()
     _data_export()
 
+func _prefab_generation() -> void:
+    # 批量生成预制体任务（示例骨架）
+    pass
+
+func _batch_import() -> void:
+    # 批量导入资源任务（示例骨架）
+    pass
+
+func _data_export() -> void:
+    # 批量导出数据任务（示例骨架）
+    pass
+
 func _generate_report() -> void:
     var report := {
-        "timestamp": Time.get_unix_time(),
+        "timestamp": Time.get_unix_time_from_system(),
         "tasks_completed": 3,
         "success": true,
     }
@@ -405,12 +417,12 @@ func _get_all_scenes() -> PackedStringArray:
 func _validate_scene(scene_path: String) -> Array:
     var errors: Array = []
 
-    var packed := load(scene_path)
+    var packed := load(scene_path) as PackedScene
     if packed == null:
         errors.append("无法加载场景")
         return errors
 
-    var root := packed.instantiate()
+    var root: Node = packed.instantiate()
     _check_missing_nodes(root, errors)
     _check_script_errors(root, errors)
     _check_performance_issues(root, errors)
@@ -428,14 +440,15 @@ func _check_missing_nodes(node: Node, errors: Array) -> void:
         _check_missing_nodes(child, errors)
 
 func _check_script_errors(node: Node, errors: Array) -> void:
-    var script := node.get_script()
+    var script: Script = node.get_script()
     if script:
         if not script.can_instantiate():
             errors.append("脚本错误：%s" % script.resource_path)
 
 func _check_performance_issues(node: Node, errors: Array) -> void:
     if node is MeshInstance3D:
-        var mesh := node.mesh
+        var mi := node as MeshInstance3D
+        var mesh := mi.mesh
         if mesh and mesh.get_surface_count() > 10:  # ⚠️ 示意数据（未附测试环境）
             errors.append("网格面数过多：%s" % node.get_path())
     for child in node.get_children():
@@ -814,7 +827,7 @@ func batch_export_json(scene: Node) -> bool:
 
 func generate_report() -> Dictionary:
     return {
-        "timestamp": Time.get_unix_time(),
+        "timestamp": Time.get_unix_time_from_system(),
         "scripts": {"total": scripts.size(), "names": scripts.keys()},
         "workflows": {"total": workflows.size(), "names": workflows.keys()},
         "tools": {"total": tools.size(), "names": tools.keys()},
@@ -964,11 +977,11 @@ func _list_scenes() -> PackedStringArray:
     return scenes
 
 func _validate_scene(path: String) -> bool:
-    var packed := load(path)
+    var packed := load(path) as PackedScene
     if packed == null:
         push_error("无法加载：" + path)
         return false
-    var root := packed.instantiate()
+    var root: Node = packed.instantiate()
     var ok := root != null
     if root:
         root.queue_free()
@@ -1016,7 +1029,13 @@ res://addons/my_plugin/
 # ⚠️ 用 --script 启动的脚本必须继承 SceneTree 或 MainLoop
 extends SceneTree
 
-const Rules := preload("res://addons/my_plugin/core/rules.gd")
+# 示例规则类：也可替换为 preload("res://你的规则脚本.gd") 加载工程内已存在的脚本
+class Rules:
+    static func evaluate(element: String) -> String:
+        match element:
+            "fire": return "weak"
+            "water": return "strong"
+            _: return "none"
 
 func _init() -> void:
     var failures := 0
@@ -1084,7 +1103,7 @@ godot --headless --path . --script res://addons/my_plugin/tests/test_rules.gd
 ## 🔗 延伸阅读
 
 - **官方文档 · 命令行**: <https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html>
-- **官方文档 · 编辑器脚本**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/scripting_the_editor.html>
+- **官方文档 · 在编辑器中运行代码（EditorScript）**: <https://docs.godotengine.org/en/stable/tutorials/plugins/running_code_in_the_editor.html>
 - **官方文档 · 导出项目**: <https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_dedicated_servers.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorscript.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_os.html>（`OS.execute()`）
@@ -1106,11 +1125,11 @@ godot --headless --path . --script res://addons/my_plugin/tests/test_rules.gd
 
 ---
 
-**上一篇**: [第 64 篇：编辑器性能调优](/articles/64-editor-performance-tuning.md)
+**上一篇**: [第 64 篇：编辑器性能调优](/articles/64-editor-performance-tuning.md)  
 **下一篇**: [第 66 篇：编辑器扩展模板](/articles/66-editor-extension-templates.md)
 
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,600 字（不含代码块）（不含代码块）*  
+*字数：约 1,600 字（不含代码块）*  
 *状态：✅ 完成*

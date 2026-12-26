@@ -1,7 +1,7 @@
 # 第 26 篇：物理材质
 
-> **本卷定位**: 第三卷 物理系统（10 篇）  
-> **前置知识**: 第 25 章 碰撞检测  
+> **本卷定位**: 第三卷 物理系统（14 篇）  
+> **前置知识**: 第 25 篇 碰撞检测  
 > **难度等级**: ⭐⭐⭐ 中级
 
 ---
@@ -350,13 +350,14 @@ func _get_base_material(surface: String) -> PhysicsMaterial:
 ```gdscript
 # 碰撞粒子效果
 class_name CollisionParticleEffect
+extends RigidBody3D
 
 @export var particle_scene: PackedScene
 @export var min_velocity: float = 5.0
 
 func _ready():
-    $RigidBody3D.contact_monitor = true
-    $RigidBody3D.max_contacts_reported = 4
+    contact_monitor = true
+    max_contacts_reported = 4
 
 func _integrate_forces(state: PhysicsDirectBodyState3D):
     for i in range(state.get_contact_count()):
@@ -370,7 +371,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D):
 
 func _spawn_particles(position: Vector3, normal: Vector3):
     if particle_scene:
-        var particles = particle_scene.instantiate()
+        var particles := particle_scene.instantiate() as Node3D
         particles.global_transform.origin = position
         particles.look_at(position + normal)
         get_tree().current_scene.add_child(particles)
@@ -381,6 +382,7 @@ func _spawn_particles(position: Vector3, normal: Vector3):
 ```gdscript
 # 碰撞音效
 class_name CollisionSoundEffect
+extends RigidBody3D
 
 @export var audio_stream: AudioStream
 @export var min_velocity: float = 3.0
@@ -394,8 +396,8 @@ func _ready():
     audio_player.volume_db = -20
     add_child(audio_player)
     
-    $RigidBody3D.contact_monitor = true
-    $RigidBody3D.max_contacts_reported = 4
+    contact_monitor = true
+    max_contacts_reported = 4
 
 func _integrate_forces(state: PhysicsDirectBodyState3D):
     for i in range(state.get_contact_count()):
@@ -414,6 +416,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D):
 ```gdscript
 # 碰撞痕迹（如弹孔、划痕）
 class_name CollisionDecal
+extends RigidBody3D
 
 @export var decal_scene: PackedScene
 @export var min_velocity: float = 10.0
@@ -432,7 +435,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D):
 
 func _spawn_decal(position: Vector3, normal: Vector3, collider: Node):
     if decal_scene and collider:
-        var decal = decal_scene.instantiate()
+        var decal := decal_scene.instantiate() as Node3D
         decal.global_transform.origin = position
         # ⚠️ Basis 没有单个 Vector3 的构造函数（Basis(normal) 是非法的）。
         #    让贴花朝向法线，用 look_at_from_position：
@@ -516,9 +519,9 @@ static func get_cached_material(name: String) -> PhysicsMaterial:
 
 static func _create_material(name: String) -> PhysicsMaterial:
     match name:
-        "ice": return PhysicsMaterialLibrary.create_ice()
-        "rubber": return PhysicsMaterialLibrary.create_rubber()
-        "wood": return PhysicsMaterialLibrary.create_wood()
+        "ice": return FrictionPresets.create_ice()
+        "rubber": return FrictionPresets.create_rubber()
+        "wood": return FrictionPresets.create_wood()
         _: return PhysicsMaterial.new()
 ```
 
@@ -591,7 +594,7 @@ PhysicsServer3D.joint_set_solver_priority(j_rid, 10)
 - **官方文档**: [Godot PhysicsMaterial](https://docs.godotengine.org/en/stable/classes/class_physicsmaterial.html)
 - **材质参考**: [Physics Material Properties](https://docs.godotengine.org/en/stable/tutorials/physics/physics_introduction.html)
 - **源码位置**: `scene/resources/physics_material.cpp`
-- **技术博客**: [Godot Physics Materials Guide](https://godotengine.org/article/physics-materials-guide/)
+- **类参考**: [PhysicsMaterial 参数与混合规则](https://docs.godotengine.org/en/stable/classes/class_physicsmaterial.html)
 
 ---
 
@@ -599,7 +602,7 @@ PhysicsServer3D.joint_set_solver_priority(j_rid, 10)
 
 ---
 
-**上一篇**: [第 25 篇：碰撞检测](/articles/25-collision-detection.md)
+**上一篇**: [第 25 篇：碰撞检测](/articles/25-collision-detection.md)  
 **下一篇**: [第 27 篇：关节和约束](/articles/27-joints-and-constraints.md)
 
 ---
@@ -618,7 +621,7 @@ PhysicsServer3D.joint_set_solver_priority(j_rid, 10)
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,000 字（不含代码块）（不含代码块）*  
+*字数：约 1,100 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

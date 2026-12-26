@@ -1,255 +1,196 @@
-# 《深入理解 Godot 引擎》书稿门禁 · API 白名单
-#
-# 格式: 规则|token|说明
-#   规则 = unknown_class（类不存在）/ unknown_member（成员不存在）
-#   token = 类名，或 `类.成员`
-#
-# ⚠️ 白名单只应收「书里有意提及」的符号。把真实缺陷放进来等于关掉门禁；
-#    新增条目必须写明依据（C++ 内部 / 3.x 已移除 / Unity / 反例 / 示例占位 /
-#    书里写明「基线里没有」的反例）。
-#    ⚠️ 本文件按**基线 4.7.2** 对账：符号一旦进入基线，对应条目必须删除。
-#    判据自检：python tools/verify_book.py --selftest
+# Godot API 门禁白名单
+# 格式：rule|精确token@文件名.md|依据（必须写明为什么在该文件中出现是合理或有意的）。
+# 纪律：
+# 1. 每条必须限定 @文件名，禁止全书无差别放行；代码层 Allowlist.allows 只认带 @文件名 的精确键，省略 @文件名的条目不生效。
+# 2. 只允许「书里有意提及」的符号：正文明确说明不存在的反例、C++ 内部未导出符号说明等已逐行核实情形。
+# 3. 代码块里调用的不存在引擎 API 不允许靠白名单掩盖；写错就改代码。符号进入基线官方索引后必须删除对应条目。
 
-## unknown_class —— 类级白名单
-unknown_class|Activity|行文简写（Activity 节点）
-unknown_class|Adaptive|行文简写（自适应分辨率相关枚举）
-unknown_class|Add2|AnimationNodeAdd2 的简写
-unknown_class|Add3|AnimationNodeAdd3 的简写
-unknown_class|AdvancedEnemy|书稿示例类
-unknown_class|AnimationBlend|行文简写
-unknown_class|AnimationMask|Unity 概念，书里明确写 4.x 没有该类
-unknown_class|AnimationNodeModulate|Unity 概念，书里明确写 4.x 没有该类
-unknown_class|AudioDriverOpenSL|Godot 3.x 的音频驱动类名，4.x 已改为 AudioDriver 模块
-unknown_class|AudioEffectFlanger|4.x 没有该效果器，书里明确写「没有」
-unknown_class|AudioListener|3.x 类名，4.x 用 AudioListener3D/2D
-unknown_class|AudioStreamResource|行文简写（音频流资源）
-unknown_class|AudioStreamSample|行文简写（音频采样）
-unknown_class|AudioTrack|行文简写（音频轨道）
-unknown_class|BACKOFF|书稿自定义的重连退避常量
-unknown_class|BasicEnemy|书稿示例类
-unknown_class|Blend2|AnimationNodeBlend2 的简写
-unknown_class|Blend3|AnimationNodeBlend3 的简写
-unknown_class|BossEnemy|书稿示例类
-unknown_class|CFBundleExecutable|macOS 包的 Info.plist 键
-unknown_class|Call|C# 委托（Unity 风格）
-unknown_class|CallDeferred|C# 委托（Unity 风格）
-unknown_class|Collections|C# 命名空间 Godot.Collections 的后半段，不是引擎类
-unknown_class|CommandBuffer|C++ 内部类（渲染命令缓冲）
-unknown_class|CommandQueueMT|C++ 内部类
-unknown_class|Compact|书稿示例枚举
-unknown_class|CompressionMode|书稿示例枚举
-unknown_class|ComputeShader|Godot 4 没有该资源类，书里明确写「没有」
-unknown_class|Connect|C# 事件（Unity 风格）
-unknown_class|Context|行文简写
-unknown_class|CustomControl|书稿示例类
-unknown_class|DampedSpringJoint3D|4.x 只有 2D 版，书里明确写「3D 没有」
-unknown_class|DebugDraw|Viewport.DebugDraw 枚举的行文简写
-unknown_class|Disabled|行文简写（禁用状态）
-unknown_class|EditorExtension|虚构类，书里明确写「不存在」
-unknown_class|EditorFileSystemPlugin|4.x 没有该类
-unknown_class|EditorResourceImporter|4.x 没有该类
-unknown_class|EditorResourcePreviewPlugin|4.x 没有该类
-unknown_class|EditorSettingsPlugin|4.x 没有该类
-unknown_class|Enemy|书稿示例类（读者自定义的敌人脚本）
-unknown_class|File|行文简写（指 FileAccess）
-unknown_class|FrameProfileArea|C++ 内部枚举
-unknown_class|GDExtensionBinding|GDExtension C 接口结构体，不是类
-unknown_class|GameMessageType|书稿示例枚举
-unknown_class|GameState|书稿示例类
-unknown_class|GetType|Unity 侧 API（对比章节）
-unknown_class|Glob|GDExtension C 接口结构体
-unknown_class|Glow|C++ pass 名称（泛光阶段）
-unknown_class|Godot|C# 命名空间 Godot.Collections 的首段，不是引擎类
-unknown_class|Godot.Collections|C# 命名空间，不是引擎类
-unknown_class|GodotBodyPair2D|Godot 3.x 物理内部类型，4.x 已重构
-unknown_class|GodotCollisionSolver2D|Godot 3.x 物理内部类型，4.x 已重构
-unknown_class|GodotPhysics3D|C++ 内部物理空间类（scripts/physics/3d/）
-unknown_class|GraphicsSettings|Unity 侧类型（对比章节）
-unknown_class|Gray|书稿示例枚举
-unknown_class|Group|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|GroupData|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|HealthComponent|书稿示例类
-unknown_class|ImportOrder|书稿示例枚举
-unknown_class|InputEventJoypadConnection|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|KinematicBody|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|KinematicBody2D|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|LODLevel|书稿自定义枚举（文件内已定义）
-unknown_class|LevelData|书稿示例类（读者自定义的关卡数据资源）
-unknown_class|LinearInterpolatedCurve2D|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|LoopMode|Animation.LoopMode 枚举的行文简写
-unknown_class|Mailbox|C++ 内部概念
-unknown_class|Math|godot-cpp 的 Math 命名空间，不是引擎类
-unknown_class|Matrix3|C++ 内部类型（行文简写）
-unknown_class|MethodBind|C++ 内部类（ClassDB 方法绑定）
-unknown_class|MethodBindT|C++ 内部模板
-unknown_class|MethodInfo|C++ 内部结构
-unknown_class|MethodName|C# 委托参数名
-unknown_class|ModuleInitializationLevel|godot-cpp 枚举
-unknown_class|MyGlobalService|书稿示例的 C++ 类
-unknown_class|NSMicrophoneUsageDescription|iOS 项目的 Info.plist 键
-unknown_class|NetCoreServer|书稿示例的 C++ 类
-unknown_class|Node1|书稿示例节点名
-unknown_class|ORMMaterial|Unity 材质类型（对比章节用；注意 Unity 的类名是 ORM + Material，共 11 个字符）
-unknown_class|ObjectDB|C++ 内部类
-unknown_class|ObjectID|C++ 内部类型
-unknown_class|PacketType|书稿示例枚举
-unknown_class|Param|C++ 枚举名（servers/physics_server_3d.h）
-unknown_class|ParticleShape3D|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|ParticleSystem3D|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|ParticleTextureMaterial|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|PhysicsDirectSpaceState|3.x/行文简写，真实类是 PhysicsDirectSpaceState2D/3D
-unknown_class|PhysicsRigidBodyPool|C++ 内部类
-unknown_class|PhysicsServer|C++ 内部基类
-unknown_class|PipelineCache|C++ 内部类（shader_rd.cpp）
-unknown_class|Play|Unity Animation API（对比章节）
-unknown_class|PoolIntArray|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|PoolStringArray|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|PoolVector3|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|ProjectManager|行文简写（项目管理器界面）
-unknown_class|PropertyHint|C++ 内部枚举
-unknown_class|PropertyInfo|C++ 内部结构（Object 的属性描述）
-unknown_class|PropertyName|C# 委托参数名
-unknown_class|PropertyUsageFlags|C++ 内部枚举
-unknown_class|Quat|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|Registry|行文简写
-unknown_class|RenderGraph|C++ 内部概念
-unknown_class|RenderList|C++ 内部类（渲染器可见性列表）
-unknown_class|RenderThreadMode|C++ 内部枚举
-unknown_class|RendererFeature|C++ 内部类
-unknown_class|RendererSceneCull|C++ 内部类（renderer_scene_cull.h）
-unknown_class|RendererSceneOcclusionCull|C++ 内部类
-unknown_class|RendererViewport|C++ 内部类
-unknown_class|RenderingContextDriverVulkan|C++ 内部类（drivers/vulkan/）
-unknown_class|RenderingServerDefault|C++ 内部类
-unknown_class|ResourceUsage|C++ 内部概念
-unknown_class|Reverse|C# 委托（Unity 风格）
-unknown_class|Rules|书稿示例标识符
-unknown_class|SConstruct|SCons 构建脚本名，不是类
-unknown_class|SCsub|SCons 构建脚本名，不是类
-unknown_class|SafeRefCount|C++ 内部类
-unknown_class|SceneRenderer|C++ 内部基类
-unknown_class|SceneShaderForwardClustered|C++ 内部类（renderer_scene_render_rd.cpp）
-unknown_class|ScriptableRenderContext|Unity 渲染管线 API（对比章节）
-unknown_class|ScriptableRenderPass|Unity 渲染管线 API（对比章节）
-unknown_class|ScriptableRenderPipeline|Unity 渲染管线 API（对比章节）
-unknown_class|SendMessage|Unity 侧 API（对比章节）
-unknown_class|SetFloat|Unity AnimationClip API（对比章节）
-unknown_class|ShaderData|C++ 内部类（scene/resources/material.cpp）
-unknown_class|ShaderMode|C++ 内部枚举（servers/rendering/rendering_server_enums.h 的 ShaderMode，与脚本侧 Shader.Mode 对应）
-unknown_class|ShapeCast|行文简写，真实类是 ShapeCast2D/3D
-unknown_class|SignalName|C# 委托参数名
-unknown_class|SliderJointParam|C++ 枚举名（servers/physics_server_3d.h）
-unknown_class|SoftBodyRenderingServerHandler|C++ 内部类
-unknown_class|Sort|C# 委托（Unity 风格）
-unknown_class|SortByKey|C++ 内部枚举（可见性排序方式）
-unknown_class|SortByReverseDepthAndPriority|C++ 内部枚举（可见性排序方式）
-unknown_class|Spacious|书稿示例枚举
-unknown_class|Spatial|3.x 已移除，迁移对照表里作为「旧写法」
-unknown_class|Sub2|AnimationNodeSub2 的简写
-unknown_class|SubResource|C++ 内部术语（不是类）
-unknown_class|SubShader|Unity 侧概念（对比章节）
-unknown_class|Summator|书稿示例的 C++ 类
-unknown_class|TargetFramework|C# 项目文件属性
-unknown_class|Tonemap|C++ pass 名称（renderer_scene_render_rd.cpp 里的后处理阶段）
-unknown_class|True|行文简写
-unknown_class|TypedArray|godot-cpp 模板，不是引擎类
-unknown_class|URI|HTTP 术语（不是 Godot 类）
-unknown_class|Volume|Unity 侧类型（对比章节）
-unknown_class|WebSocketServer|3.x 已移除，书里写明 4.x 删除了该类
-unknown_class|Workflow|书稿示例类（读者自定义的工作流节点）
-unknown_class|godot::Math|godot-cpp 的 Math 命名空间，不是引擎类
-unknown_class|memnew(MyGlobalService)|书稿示例的 C++ 类
-unknown_class|memnew(NetCoreServer)|书稿示例的 C++ 类
-unknown_class|memnew(Summator)|书稿示例的 C++ 类
+## unknown_class（123 条，全部按文件限定）
+unknown_class|AdvancedEnemy@55-gdscript-advanced.md|书稿示例类
+unknown_class|AnimationBlend@39-animation-blending.md|行文简写
+unknown_class|AnimationMask@39-animation-blending.md|Unity 概念，书里明确写 4.x 没有该类
+unknown_class|AnimationMask@appendix-a-glossary.md|Unity 概念，书里明确写 4.x 没有该类
+unknown_class|AnimationNodeModulate@44-skeletal-animation.md|Unity 概念，书里明确写 4.x 没有该类
+unknown_class|AudioDriverOpenSL@10-cross-platform-architecture.md|Godot 3.x 的音频驱动类名，4.x 已改为 AudioDriver 模块
+unknown_class|AudioEffectFlanger@47-audio-mixer.md|4.x 没有该效果器，书里明确写「没有」
+unknown_class|AudioListener@59-3d-audio-and-dynamic-audio.md|3.x 类名，4.x 用 AudioListener3D/2D
+unknown_class|AudioStreamResource@46-audio-player.md|行文简写（音频流资源）
+unknown_class|AudioStreamSample@46-audio-player.md|行文简写（音频采样）
+unknown_class|AudioTrack@47-audio-mixer.md|行文简写（音频轨道）
+unknown_class|BACKOFF@49-network-system.md|书稿自定义的重连退避常量
+unknown_class|BasicEnemy@55-gdscript-advanced.md|书稿示例类
+unknown_class|BossEnemy@55-gdscript-advanced.md|书稿示例类
+unknown_class|CFBundleExecutable@72-modules-vs-gdextension.md|macOS 包的 Info.plist 键
+unknown_class|CallDeferred@60-csharp-and-script-optimization.md|C# 委托（Unity 风格）
+unknown_class|Collections@60-csharp-and-script-optimization.md|C# 命名空间 Godot.Collections 的后半段，不是引擎类
+unknown_class|CommandBuffer@13-godot-vs-unity-rendering.md|C++ 内部类（渲染命令缓冲）
+unknown_class|CommandQueueMT@11-godot-rendering-architecture.md|C++ 内部类
+unknown_class|CommandQueueMT@13-godot-vs-unity-rendering.md|C++ 内部类
+unknown_class|CompressionMode@08-filesystem-platform.md|书稿示例枚举
+unknown_class|ComputeShader@42-particle-system.md|Godot 4 没有该资源类，书里明确写「没有」
+unknown_class|CustomControl@66-editor-extension-templates.md|书稿示例类
+unknown_class|DampedSpringJoint3D@27-joints-and-constraints.md|4.x 只有 2D 版，书里明确写「3D 没有」
+unknown_class|DebugDraw@22-rendering-debug-tools.md|Viewport.DebugDraw 枚举的行文简写
+unknown_class|EditorExtension@63-editor-advanced-features.md|虚构类，书里明确写「不存在」
+unknown_class|EditorFileSystemPlugin@58-plugin-development.md|4.x 没有该类
+unknown_class|EditorResourcePreviewPlugin@58-plugin-development.md|4.x 没有该类
+unknown_class|EditorSettingsPlugin@58-plugin-development.md|4.x 没有该类
+unknown_class|Enemy@03-scene-tree-architecture.md|书稿示例类（读者自定义的敌人脚本）
+unknown_class|Enemy@04-memory-management.md|书稿示例类（读者自定义的敌人脚本）
+unknown_class|Enemy@51-network-synchronization.md|书稿示例类（读者自定义的敌人脚本）
+unknown_class|File@08-filesystem-platform.md|行文简写（指 FileAccess）
+unknown_class|FrameProfileArea@11-godot-rendering-architecture.md|C++ 内部枚举
+unknown_class|FrameProfileArea@22-rendering-debug-tools.md|C++ 内部枚举
+unknown_class|GDExtensionBinding@69-gdextension-basics.md|GDExtension C 接口结构体，不是类
+unknown_class|GDExtensionBinding@72-modules-vs-gdextension.md|GDExtension C 接口结构体，不是类
+unknown_class|GetType@05-object-system.md|Unity 侧 API（对比章节）
+unknown_class|GodotBodyPair2D@33-2d-physics.md|Godot 3.x 物理内部类型，4.x 已重构
+unknown_class|GodotCollisionSolver2D@33-2d-physics.md|Godot 3.x 物理内部类型，4.x 已重构
+unknown_class|GodotPhysics3D@33-2d-physics.md|C++ 内部物理空间类（scripts/physics/3d/）
+unknown_class|GodotPhysics3D@34-jolt-physics.md|C++ 内部物理空间类（scripts/physics/3d/）
+unknown_class|GraphicsSettings@13-godot-vs-unity-rendering.md|Unity 侧类型（对比章节）
+unknown_class|GroupData@03-scene-tree-architecture.md|3.x 已移除，迁移对照表里作为「旧写法」
+unknown_class|ImportOrder@61-advanced-editor-extensions.md|书稿示例枚举
+unknown_class|KinematicBody@appendix-b-gdscript-reference.md|3.x 已移除，迁移对照表里作为「旧写法」
+unknown_class|KinematicBody2D@appendix-b-gdscript-reference.md|3.x 已移除，迁移对照表里作为「旧写法」
+unknown_class|LinearInterpolatedCurve2D@31-destruction-systems.md|3.x 已移除，迁移对照表里作为「旧写法」
+unknown_class|LoopMode@37-animation-system-basics.md|Animation.LoopMode 枚举的行文简写
+unknown_class|Math@70-gdextension-advanced.md|godot-cpp 的 Math 命名空间，不是引擎类
+unknown_class|MethodBind@05-object-system.md|C++ 内部类（ClassDB 方法绑定）
+unknown_class|MethodBind@70-gdextension-advanced.md|C++ 内部类（ClassDB 方法绑定）
+unknown_class|MethodBindT@70-gdextension-advanced.md|C++ 内部模板
+unknown_class|MethodInfo@69-gdextension-basics.md|C++ 内部结构
+unknown_class|MethodInfo@70-gdextension-advanced.md|C++ 内部结构
+unknown_class|MethodName@60-csharp-and-script-optimization.md|C# 委托参数名
+unknown_class|ModuleInitializationLevel@71-custom-modules-cpp.md|godot-cpp 枚举
+unknown_class|MyGlobalService@71-custom-modules-cpp.md|书稿示例的 C++ 类
+unknown_class|NSMicrophoneUsageDescription@62-audio-analysis-and-voice.md|iOS 项目的 Info.plist 键
+unknown_class|NetCoreServer@72-modules-vs-gdextension.md|书稿示例的 C++ 类
+unknown_class|ObjectDB@03-scene-tree-architecture.md|C++ 内部类
+unknown_class|ObjectID@04-memory-management.md|C++ 内部类型
+unknown_class|ObjectID@05-object-system.md|C++ 内部类型
+unknown_class|ObjectID@11-godot-rendering-architecture.md|C++ 内部类型
+unknown_class|ObjectID@70-gdextension-advanced.md|C++ 内部类型
+unknown_class|ParticleShape3D@31-destruction-systems.md|3.x 已移除，迁移对照表里作为「旧写法」
+unknown_class|ParticleSystem3D@31-destruction-systems.md|3.x 已移除，迁移对照表里作为「旧写法」
+unknown_class|ParticleTextureMaterial@31-destruction-systems.md|3.x 已移除，迁移对照表里作为「旧写法」
+unknown_class|PhysicsDirectSpaceState@36-physics-debugging.md|3.x/行文简写，真实类是 PhysicsDirectSpaceState2D/3D
+unknown_class|PhysicsServer@71-custom-modules-cpp.md|C++ 内部基类
+unknown_class|PipelineCache@12-vulkan-backend.md|C++ 内部类（shader_rd.cpp）
+unknown_class|PipelineCache@16-material-system.md|C++ 内部类（shader_rd.cpp）
+unknown_class|PoolIntArray@appendix-b-gdscript-reference.md|3.x 已移除，迁移对照表里作为「旧写法」
+unknown_class|PoolStringArray@appendix-b-gdscript-reference.md|3.x 已移除，迁移对照表里作为「旧写法」
+unknown_class|PoolVector3@09-serialization-system.md|3.x 已移除，迁移对照表里作为「旧写法」
+unknown_class|ProjectManager@66-editor-extension-templates.md|行文简写（项目管理器界面）
+unknown_class|PropertyHint@69-gdextension-basics.md|C++ 内部枚举
+unknown_class|PropertyInfo@05-object-system.md|C++ 内部结构（Object 的属性描述）
+unknown_class|PropertyInfo@09-serialization-system.md|C++ 内部结构（Object 的属性描述）
+unknown_class|PropertyInfo@69-gdextension-basics.md|C++ 内部结构（Object 的属性描述）
+unknown_class|PropertyInfo@70-gdextension-advanced.md|C++ 内部结构（Object 的属性描述）
+unknown_class|PropertyName@60-csharp-and-script-optimization.md|C# 委托参数名
+unknown_class|PropertyUsageFlags@05-object-system.md|C++ 内部枚举
+unknown_class|PropertyUsageFlags@09-serialization-system.md|C++ 内部枚举
+unknown_class|RenderGraph@12-vulkan-backend.md|C++ 内部概念
+unknown_class|RenderThreadMode@11-godot-rendering-architecture.md|C++ 内部枚举
+unknown_class|RendererFeature@13-godot-vs-unity-rendering.md|C++ 内部类
+unknown_class|RendererSceneCull@11-godot-rendering-architecture.md|C++ 内部类（renderer_scene_cull.h）
+unknown_class|RendererSceneCull@13-godot-vs-unity-rendering.md|C++ 内部类（renderer_scene_cull.h）
+unknown_class|RendererSceneCull@14-scene-rendering-flow.md|C++ 内部类（renderer_scene_cull.h）
+unknown_class|RendererSceneOcclusionCull@11-godot-rendering-architecture.md|C++ 内部类
+unknown_class|RendererViewport@11-godot-rendering-architecture.md|C++ 内部类
+unknown_class|RenderingContextDriverVulkan@11-godot-rendering-architecture.md|C++ 内部类（drivers/vulkan/）
+unknown_class|RenderingContextDriverVulkan@12-vulkan-backend.md|C++ 内部类（drivers/vulkan/）
+unknown_class|RenderingServerDefault@11-godot-rendering-architecture.md|C++ 内部类
+unknown_class|ResourceUsage@12-vulkan-backend.md|C++ 内部概念
+unknown_class|Rules@65-editor-automation.md|书稿示例标识符
+unknown_class|SafeRefCount@04-memory-management.md|C++ 内部类
+unknown_class|SceneRenderer@11-godot-rendering-architecture.md|C++ 内部基类
+unknown_class|SceneShaderForwardClustered@14-scene-rendering-flow.md|C++ 内部类（renderer_scene_render_rd.cpp）
+unknown_class|ScriptableRenderContext@13-godot-vs-unity-rendering.md|Unity 渲染管线 API（对比章节）
+unknown_class|ScriptableRenderPass@13-godot-vs-unity-rendering.md|Unity 渲染管线 API（对比章节）
+unknown_class|ScriptableRenderPipeline@13-godot-vs-unity-rendering.md|Unity 渲染管线 API（对比章节）
+unknown_class|SendMessage@05-object-system.md|Unity 侧 API（对比章节）
+unknown_class|SetFloat@43-animation-state-machine.md|Unity AnimationClip API（对比章节）
+unknown_class|ShaderData@14-scene-rendering-flow.md|C++ 内部类（scene/resources/material.cpp）
+unknown_class|ShaderMode@17-gdshader-language.md|C++ 内部枚举（servers/rendering/rendering_server_enums.h 的 ShaderMode，与脚本侧 Shader.Mode 对应）
+unknown_class|ShapeCast@36-physics-debugging.md|行文简写，真实类是 ShapeCast2D/3D
+unknown_class|SignalName@60-csharp-and-script-optimization.md|C# 委托参数名
+unknown_class|SliderJointParam@27-joints-and-constraints.md|C++ 枚举名（servers/physics_server_3d.h）
+unknown_class|SoftBodyRenderingServerHandler@35-soft-bodies.md|C++ 内部类
+unknown_class|SubResource@09-serialization-system.md|C++ 内部术语（不是类）
+unknown_class|SubShader@13-godot-vs-unity-rendering.md|Unity 侧概念（对比章节）
+unknown_class|Summator@71-custom-modules-cpp.md|书稿示例的 C++ 类
+unknown_class|TargetFramework@60-csharp-and-script-optimization.md|C# 项目文件属性
+unknown_class|TypedArray@70-gdextension-advanced.md|godot-cpp 模板，不是引擎类
+unknown_class|WebSocketServer@49-network-system.md|3.x 已移除，书里写明 4.x 删除了该类
+unknown_class|Workflow@66-editor-extension-templates.md|书稿示例类（读者自定义的工作流节点）
+unknown_class|VkCommandPool@12-vulkan-backend.md|Vulkan C API 句柄类型不是 Godot 类；正文讲驱动层命令池抽象
+unknown_class|WebSocket@49-network-system.md|Godot 3.x 已移除类名，正文明确写 4.x 已移除
+unknown_class|PerformanceProfiler@63-editor-advanced-features.md|正文「虚构 API」反例表明确写该类不存在
+unknown_class|PerformanceProfiler@64-editor-performance-tuning.md|正文两处明确写「引擎没有 PerformanceProfiler 这个类」的反例
+unknown_class|AnimationController@37-animation-system-basics.md|正文命名提示明确说明引擎无此类并解释改名原因
 
-## unknown_member —— 成员级白名单
-unknown_member|AnimationPlayer.get_current_animation|4.x 是属性 current_animation
-unknown_member|AnimationPlayer.get_current_animation_length|4.x 是属性 current_animation_length
-unknown_member|AnimationPlayer.get_current_animation_position|4.x 是属性 current_animation_position
-unknown_member|AnimationPlayer.length|AnimationPlayer 无 length() 方法
-unknown_member|AnimationPlayer.set_speed_scale|4.x 是属性 speed_scale
-unknown_member|ArrayMesh.surface_set_arrays|真实成员（ArrayMesh.surface_set_arrays）
-unknown_member|AudioServer.set_hrtf_enabled|4.7.2 不存在，书里明确写「不存在」
-unknown_member|AudioServer.set_hrtf_interpolation_enabled|4.7.2 不存在，书里明确写「不存在」
-unknown_member|Curve.get_point_count|4.7.2 的 Curve 点数是属性 point_count
-unknown_member|Curve.remove_point_at_time|4.7.2 无该方法，书里提到旧写法
-unknown_member|Curve.tangent_mode|4.7.2 无全局 tangent_mode 属性，书里提到旧写法
-unknown_member|DisplayServer.get_screen_size|4.7.2 里是 screen_get_size()
-unknown_member|ENetMultiplayerPeer.get_host|4.7.2 取底层连接用 get_peer()（书里正文已说明）
-unknown_member|Engine.get_fps|4.7.2 里是 Engine.get_frames_per_second()
-unknown_member|Engine.get_process_usec|4.7.2 里是 Time.get_ticks_usec()
-unknown_member|Engine.get_version|4.7.2 里是 Engine.get_version_info()
-unknown_member|Environment.SSAO_QUALITY_HIGH|4.7.2 没有 SSAOQuality 枚举，书里作为反例
-unknown_member|Environment.adjustment_*|行文简写，指 adjustment_* 系列属性
-unknown_member|Environment.adjustment_color_correction_lut|4.7.2 不存在，书里作为反例
-unknown_member|Environment.adjustment_color_correction_lut_scale|4.7.2 不存在，书里作为反例
-unknown_member|Environment.fog_*|行文简写，指 fog_enabled / fog_light_color 等 fog_* 系列
-unknown_member|GPUParticles3D.COLLISION_HIDE_ON_CONTACT|该常量属于 ParticleProcessMaterial，书里作为反例
-unknown_member|GeometryInstance3D.visibility_range_begin/end|两个属性的简写（真实名 visibility_range_begin / _end）
-unknown_member|HTTPRequest.get_response_body_as_string|4.7.2 无该方法，书里提到旧写法
-unknown_member|InputMap.get_action_list|4.7.2 里是 action_get_events() / get_actions()
-unknown_member|LightmapGI.BAKE_MODE_STATIC|LightmapGI 无 bake_mode，书里作为反例
-unknown_member|MeshData.surface_set_arrays|行文简写，指 ArrayMesh.surface_set_arrays()
-unknown_member|MeshInstance3D.visibility_range_*|行文简写，实际定义在 GeometryInstance3D 上
-unknown_member|OS.get_process_cpu_usage|4.7.2 不存在，书里已更正
-unknown_member|OS.get_ticks_usec|4.7.2 里在 Time 上，不在 OS 上
-unknown_member|OS.get_total_memory|4.7.2 不存在，书里已更正
-unknown_member|PacketPeer.put_string|PacketPeer 无 put_string，书里提到旧写法
-unknown_member|ParticleProcessMaterial.EMISSION_SHAPE_*|行文简写，指 EMISSION_SHAPE_* 系列枚举值
-unknown_member|Performance.RENDER_TOTAL_DRAW_CALLS|不带 _IN_FRAME 的错写，书里作为反例
-unknown_member|ResourceLoader.unload|4.x 没有该方法，书里明确写「没有」
-unknown_member|ResourceSaver.save_to_buffer|4.3 到 4.7.2 都没有该方法
-unknown_member|RigidBody3D.CCD_MODE_CAST_RAY|4.x 无 CCD_MODE_* 枚举
-unknown_member|Skeleton3D.set_bone_pose_enabled|4.7.2 的正确写法是 set_bone_enabled()
-unknown_member|TextEdit.append_text|TextEdit 无该方法（书里已更正）
-unknown_member|UDPServer.close|4.7.2 的 UDPServer 用 stop()
-unknown_member|UDPServer.get_available_packet_count|4.7.2 的 UDPServer 没有该方法
-unknown_member|UDPServer.get_packet|4.7.2 的 UDPServer 没有 get_packet()（书里正文已更正）
-unknown_member|UDPServer.get_packet_peer|4.7.2 的 UDPServer 没有 get_packet_peer()
-unknown_member|UDPServer.put_packet_to_peer|4.7.2 的 UDPServer 没有该方法
-unknown_member|WebSocketPeer.set_supported_protocols|4.7.2 是 supported_protocols 属性
-
-## unknown_member —— 书稿示例里的自定义方法/信号
-unknown_member|_create_color_curve|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_dangerous_operation|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_data_export|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_do_expensive_calculation|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_do_operation|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_get_hitbox_data|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_get_or_create_metrics|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_get_player_state|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_initialize_game_state|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_on_action|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_prefab_generation|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_reduce_update_rate|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_send_hit_results|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_update_blend_trees|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_update_enemies|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_update_full_animation|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_update_game_logic|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_update_minimal_animation|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_update_physics|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_update_simplified_animation|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_update_skeletons|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_validate_interaction|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|_verify_token|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|add_custom_control|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|advect_velocity|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|apply_pressure_gradient|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|do_one_thing|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|get_connected_joints|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|get_current_material_params|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|get_player_node|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|get_plugin_name|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|get_server_tick|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|get_stack|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|handle_capsule_collision|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|peer_connected|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|peer_disconnected|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|print_debug|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|process_item|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|set_node_b|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|solve_pressure|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|update|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|update_density|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
-unknown_member|value_changed|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+## unknown_member（63 条，全部按文件限定）
+unknown_member|AudioServer.set_hrtf_enabled@59-3d-audio-and-dynamic-audio.md|4.7.2 不存在，书里明确写「不存在」
+unknown_member|Control.update@62-audio-analysis-and-voice.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|EditorPlugin._on_action@67-editor-extension-best-practices.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|EditorPlugin.add_custom_control@66-editor-extension-templates.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|EditorPlugin.get_plugin_name@58-plugin-development.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|EditorScript._data_export@65-editor-automation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|EditorScript._prefab_generation@65-editor-automation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|GPUParticles3D.COLLISION_HIDE_ON_CONTACT@20-particle-rendering.md|该常量属于 ParticleProcessMaterial，书里作为反例
+unknown_member|GeometryInstance3D.visibility_range_begin/end@14-scene-rendering-flow.md|两个属性的简写（真实名 visibility_range_begin / _end）
+unknown_member|GeometryInstance3D.visibility_range_begin/end@16-material-system.md|两个属性的简写（真实名 visibility_range_begin / _end）
+unknown_member|MeshInstance3D.visibility_range_*@42-particle-system.md|行文简写，实际定义在 GeometryInstance3D 上
+unknown_member|Node._create_color_curve@29-fluid-simulation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._do_expensive_calculation@67-editor-extension-best-practices.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._get_hitbox_data@57-authoritative-server.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._get_or_create_metrics@57-authoritative-server.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._get_player_state@57-authoritative-server.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._initialize_game_state@57-authoritative-server.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._reduce_update_rate@40-character-animation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._send_hit_results@57-authoritative-server.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._update_blend_trees@42-particle-system.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._update_enemies@60-csharp-and-script-optimization.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._update_full_animation@40-character-animation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._update_game_logic@57-authoritative-server.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._update_minimal_animation@40-character-animation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._update_physics@60-csharp-and-script-optimization.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._update_simplified_animation@40-character-animation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._update_skeletons@42-particle-system.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._validate_interaction@57-authoritative-server.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node._verify_token@51-network-synchronization.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node.get_current_material_params@30-cloth-simulation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node.get_player_node@57-authoritative-server.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node.get_server_tick@57-authoritative-server.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node.process_item@55-gdscript-advanced.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node3D.advect_velocity@29-fluid-simulation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node3D.apply_pressure_gradient@29-fluid-simulation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node3D.handle_capsule_collision@30-cloth-simulation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node3D.solve_pressure@29-fluid-simulation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|Node3D.update_density@29-fluid-simulation.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|ParticleProcessMaterial.EMISSION_SHAPE_*@20-particle-rendering.md|行文简写，指 EMISSION_SHAPE_* 系列枚举值
+unknown_member|RefCounted._dangerous_operation@67-editor-extension-best-practices.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|RefCounted._do_operation@67-editor-extension-best-practices.md|书稿示例片段里的自定义方法/信号（定义不在同一代码块，属教学占位）
+unknown_member|ResourceLoader.unload@56-resource-system.md|4.x 没有该方法，书里明确写「没有」
+unknown_member|ResourceLoader.unload@appendix-d-performance-checklist.md|4.x 没有该方法，书里明确写「没有」
+unknown_member|RigidBody3D.CCD_MODE_CAST_RAY@24-rigid-body-physics.md|4.x 无 CCD_MODE_* 枚举
+unknown_member|RigidBody3D.CCD_MODE_CAST_RAY@25-collision-detection.md|4.x 无 CCD_MODE_* 枚举
+unknown_member|RenderingServer.supports_feature@11-godot-rendering-architecture.md|正文明确写「不要用 RenderingServer.supports_feature()」的反例（官方 deprecated、未导出脚本）
+unknown_member|RenderingServer.sync@11-godot-rendering-architecture.md|C++ 内部虚函数 RenderingServerDefault::sync()（4.7.2 头文件已核实），正文讲 C++ 线程同步点，脚本侧对应 force_sync
+unknown_member|RenderingServer.draw@11-godot-rendering-architecture.md|C++ 内部虚函数 RenderingServerDefault::draw(...)（4.7.2 头文件已核实），正文讲 C++ 渲染线程模型与误区，非脚本方法
+unknown_member|RenderingServer.get_frame_profile@11-godot-rendering-architecture.md|C++ 层方法（4.7.2 rendering_server.h 已核实），正文明确说明未导出为 GDScript 方法
+unknown_member|LightmapGI.bake@15-lighting-system.md|正文明确说明 LightmapGI 没有 bake() 方法的反例（与 VoxelGI.bake 对比）
+unknown_member|LightmapGI.BAKE_MODE_STATIC@15-lighting-system.md|正文明确写「不是 LightmapGI.BAKE_MODE_STATIC」的反例
+unknown_member|CanvasItem.material_override@18-2d-rendering.md|正文明确写「CanvasItem.material_override 属于 3D GeometryInstance3D，2D 侧没有」
+unknown_member|Environment.SSAO_QUALITY_HIGH@19-post-processing-effects.md|正文明确写 Environment 上没有 Environment.SSAO_QUALITY_HIGH 的反例
+unknown_member|SoftBody3D.spatial_attachment_path@35-soft-bodies.md|正文明确写「脚本里没有 SoftBody3D.spatial_attachment_path 属性（写了会报错）」
+unknown_member|AnimationPlayer.root@37-animation-system-basics.md|Godot 3.x 迁移对照表左列旧属性名
+unknown_member|AnimationPlayer.process_callback@37-animation-system-basics.md|Godot 3.x 迁移对照表左列旧属性名
+unknown_member|AnimationPlayer.method_call_mode@37-animation-system-basics.md|Godot 3.x 迁移对照表左列旧属性名
+unknown_member|AnimationPlayer.set_track_enabled@39-animation-blending.md|正文「更正」段落明确写该方法不存在的反例
+unknown_member|EditorInterface.get_edited_scene_root_changed@63-editor-advanced-features.md|正文「虚构 API | 实际情况」反例表第一列
+unknown_member|EditorInterface.register_plugin@63-editor-advanced-features.md|正文「虚构 API | 实际情况」反例表第一列
+unknown_member|EditorInterface.get_editor_main_viewport@63-editor-advanced-features.md|正文「虚构 API | 实际情况」反例表第一列
+unknown_member|EditorPlugin.remove_control_from_containers@63-editor-advanced-features.md|正文「虚构 API | 实际情况」反例表第一列
+unknown_member|EditorSettings.save@67-editor-extension-best-practices.md|正文明确写 EditorSettings.save() 未绑定给脚本的内部 C++ static 方法

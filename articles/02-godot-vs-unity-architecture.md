@@ -2,6 +2,7 @@
 
 > **本章导读**：从 Unity 过来的人最容易卡住的地方不是 API，而是**架构假设**——「对象是什么」「谁负责释放」「场景怎么组织」这三件事两个引擎答案完全不同。
 > 本章按六个维度逐条对比：设计哲学、基本单元、场景/层级系统、脚本系统、内存管理、渲染架构，每一节都给出「同一需求在两边怎么写」的代码对照，最后落到开发体验与选型影响。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：第 1 篇《Godot 引擎概述》
 > **难度**：入门。
 
@@ -980,7 +981,7 @@ GPU 执行渲染
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [Godot 架构概览](https://docs.godotengine.org/en/stable/about/getting_started/step_by_step/architecture.html)、[Unity 与 Godot 的差异](https://docs.godotengine.org/en/stable/tutorials/best_practices/project_organization.html)
+- **官方文档**: [Godot 架构概览（官方架构文档）](https://docs.godotengine.org/en/stable/engine_details/architecture/index.html)、[Unity 与 Godot 的差异](https://docs.godotengine.org/en/stable/tutorials/best_practices/project_organization.html)
 - **类参考**: [Node](https://docs.godotengine.org/en/stable/classes/class_node.html)、[Object](https://docs.godotengine.org/en/stable/classes/class_object.html)、[SceneTree](https://docs.godotengine.org/en/stable/classes/class_scenetree.html)
 - **源码位置**: `core/object/object.h`、`scene/main/node.h`、`scene/main/scene_tree.h`
 
@@ -994,7 +995,7 @@ GPU 执行渲染
 
 ---
 
-**上一篇**: [第 1 篇：Godot 引擎概述：历史、现状、架构](/articles/01-godot-overview.md)
+**上一篇**: [第 1 篇：Godot 引擎概述：历史、现状、架构](/articles/01-godot-overview.md)  
 **下一篇**: [第 3 篇：Godot 场景树架构深度解析](/articles/03-scene-tree-architecture.md)
 
 ---

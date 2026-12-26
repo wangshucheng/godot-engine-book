@@ -1,7 +1,7 @@
 # 第 61 篇：高级编辑器扩展
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
-> **前置知识**: 第 58 章 插件开发  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
+> **前置知识**: 第 58 篇 插件开发  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
 ---
@@ -513,7 +513,7 @@ func _get_priority() -> float:
 
 # 真正的导入工作
 func _import(source_file: String, save_path: String, options: Dictionary,
-        platform_variants: PackedStringArray, gen_files: PackedStringArray) -> Error:
+        platform_variants: Array[String], gen_files: Array[String]) -> Error:
     var file := FileAccess.open(source_file, FileAccess.READ)
     if file == null:
         return FAILED
@@ -716,7 +716,15 @@ extends EditorPlugin
 var _panel: Control
 
 func _enter_tree() -> void:
-    _panel = preload("res://addons/my_plugin/my_panel.tscn").instantiate()
+    # 用 load 加载面板场景，避免插件未安装面板文件时脚本解析期就失败
+    var panel_scene := load("res://addons/my_plugin/my_panel.tscn") as PackedScene
+    if panel_scene == null:
+        push_error("找不到主面板场景：res://addons/my_plugin/my_panel.tscn")
+        return
+    _panel = panel_scene.instantiate() as Control
+    if _panel == null:
+        push_error("主面板根节点必须是 Control")
+        return
     # get_editor_main_screen() 返回的是 VBoxContainer，不是 Viewport；
     # 子控件要占满空间必须设 size_flags_vertical = SIZE_EXPAND_FILL
     _panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -852,6 +860,7 @@ func _enter_tree() -> void:
 
     # 自定义节点类型（创建对话框里多一项）
     # add_custom_type("MyNode", "Node2D", preload("res://addons/my_plugin/my_node.gd"), icon)
+    pass  # 按需取消上方注释并传入真实实例
 
 func _exit_tree() -> void:
     # 上面对应的 remove_* 都要调用；Autoload 用 remove_autoload_singleton()
@@ -895,9 +904,9 @@ func get_dock_icon() -> Texture2D:
 >   相关的还有 `interface/theme/contrast`（默认 0.3）、
 >   `interface/theme/spacing_preset`（`Default` / `Compact` / `Spacious`）、
 >   `interface/theme/custom_theme`。
-> - 4.6 起的编辑器主题体系与「可移动 / 浮动停靠面板」有较大变化，
->   **本文基线是 4.3**；4.6 分支的设置键名以编辑器实际显示为准
->   （本机 `4.3` 与 `master` 上无法核对 4.6 的键名，故此处不给结论）。
+> - 4.6 起的编辑器主题体系与「可移动 / 浮动停靠面板」有较大变化；
+>   **本书固定基线为 4.7.2**（上文主题预设取值与相关设置键已按 4.7.2 源码核对）；
+>   在 4.3–4.5 等更早版本上阅读时，主题预设与停靠面板键名请以对应版本编辑器实际显示为准。
 
 ---
 
@@ -954,8 +963,8 @@ func get_dock_icon() -> Texture2D:
 
 - **官方文档 · 检查器插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/inspector_plugins.html>
 - **官方文档 · 导入插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/import_plugins.html>
-- **官方文档 · 导出插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/export_plugins.html>
-- **官方文档 · 自定义节点类型**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/custom_nodes.html>
+- **官方类参考 · EditorExportPlugin**: <https://docs.godotengine.org/en/stable/classes/class_editorexportplugin.html>
+- **官方文档 · 自定义节点类型**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/making_plugins.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorplugin.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorinterface.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_object.html>（自定义属性）
@@ -977,11 +986,11 @@ func get_dock_icon() -> Texture2D:
 
 ---
 
-**上一篇**: [第 58 篇：插件开发](/articles/58-plugin-development.md)
+**上一篇**: [第 58 篇：插件开发](/articles/58-plugin-development.md)  
 **下一篇**: [第 63 篇：编辑器高级功能](/articles/63-editor-advanced-features.md)
 
 ---
 
 *写作时间：2026-03-21*  
-*字数：约 1,700 字（不含代码块）（不含代码块）*  
+*字数：约 1,700 字（不含代码块）*  
 *状态：✅ 完成*

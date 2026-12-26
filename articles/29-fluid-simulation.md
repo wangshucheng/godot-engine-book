@@ -1,7 +1,7 @@
 # 第 29 篇：流体模拟
 
-> **本卷定位**: 第三卷 物理系统（10 篇）  
-> **前置知识**: 第 28 章 车辆物理  
+> **本卷定位**: 第三卷 物理系统（14 篇）  
+> **前置知识**: 第 28 篇 车辆物理  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
 ---
@@ -245,6 +245,7 @@ extends MeshInstance3D
 @export var wave_frequency: float = 1.0
 
 var mesh_data: ArrayMesh
+var surface_arrays: Array = []
 var vertices: PackedVector3Array
 var time = 0.0
 
@@ -282,12 +283,12 @@ func create_water_mesh():
             indices.append(i3)
             indices.append(i4)
     
-    var arrays = []
-    arrays.resize(ArrayMesh.ARRAY_MAX)
-    arrays[ArrayMesh.ARRAY_VERTEX] = vertices
-    arrays[ArrayMesh.ARRAY_INDEX] = indices
+    surface_arrays = []
+    surface_arrays.resize(ArrayMesh.ARRAY_MAX)
+    surface_arrays[ArrayMesh.ARRAY_VERTEX] = vertices
+    surface_arrays[ArrayMesh.ARRAY_INDEX] = indices
     
-    mesh_data.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    mesh_data.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface_arrays)
 
 func _process(delta):
     time += delta * wave_speed
@@ -309,7 +310,11 @@ func update_waves():
         
         updated_vertices.append(Vector3(x, height, z))
     
-    mesh_data.surface_set_arrays(0, [updated_vertices])
+    # 4.x 的 ArrayMesh 没有 surface_set_arrays()：改顶点要重建表面
+    # （surface_update_vertex_region() 要传原始字节，教学示例用重建更直观）
+    surface_arrays[ArrayMesh.ARRAY_VERTEX] = updated_vertices
+    mesh_data.clear_surfaces()
+    mesh_data.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface_arrays)
 ```
 
 ### 3.2 浮力系统
@@ -451,6 +456,7 @@ extends Node3D
 @export var grid_size: Vector3i = Vector3i(50, 20, 50)
 @export var cell_size: float = 0.1
 @export var time_step: float = 0.01
+@export var gravity: Vector3 = Vector3(0.0, -9.8, 0.0)
 
 var velocity_grid: Array
 var pressure_grid: Array
@@ -495,9 +501,81 @@ func simulate_step(delta: float):
     update_density()
 
 func apply_external_forces():
-    # 重力和其他外力
+    # 重力和其他外力（Array 元素先取成 Vector3 再累加，避免 Variant 复合赋值歧义）
     for i in range(velocity_grid.size()):
-        velocity_grid[i] += gravity * time_step
+        var v := Vector3(velocity_grid[i])
+        velocity_grid[i] = v + gravity * time_step
+
+func _clamped_index(p: Vector3i) -> int:
+    var cx := clampi(p.x, 0, grid_size.x - 1)
+    var cy := clampi(p.y, 0, grid_size.y - 1)
+    var cz := clampi(p.z, 0, grid_size.z - 1)
+    return get_cell_index(Vector3i(cx, cy, cz))
+
+func _neighbor_scalar(arr: Array, p: Vector3i, offset: Vector3i) -> float:
+    return float(arr[_clamped_index(p + offset)])
+
+func _neighbor_vel(arr: Array, p: Vector3i, offset: Vector3i) -> Vector3:
+    return Vector3(arr[_clamped_index(p + offset)])
+
+func advect_velocity(delta: float) -> void:
+    # 简化半拉格朗日回溯：沿速度场回溯一个步长，从上一时刻网格取值
+    var prev: Array = velocity_grid.duplicate()
+    var inv_h := 1.0 / maxf(cell_size, 0.0001)
+    for z in range(grid_size.z):
+        for y in range(grid_size.y):
+            for x in range(grid_size.x):
+                var pos := Vector3i(x, y, z)
+                var vel := Vector3(prev[get_cell_index(pos)])
+                var back := Vector3(pos) - vel * (delta * inv_h)
+                var bx := clampi(int(roundf(back.x)), 0, grid_size.x - 1)
+                var by := clampi(int(roundf(back.y)), 0, grid_size.y - 1)
+                var bz := clampi(int(roundf(back.z)), 0, grid_size.z - 1)
+                velocity_grid[get_cell_index(pos)] = prev[get_cell_index(Vector3i(bx, by, bz))]
+
+func solve_pressure() -> void:
+    # 简化 Jacobi 压力松弛：迭代 4 轮使压力逼近六邻域均值
+    for _iter in range(4):
+        var next_p: Array = pressure_grid.duplicate()
+        for z in range(grid_size.z):
+            for y in range(grid_size.y):
+                for x in range(grid_size.x):
+                    var p := Vector3i(x, y, z)
+                    var sum_p := _neighbor_scalar(pressure_grid, p, Vector3i(1, 0, 0)) \
+                        + _neighbor_scalar(pressure_grid, p, Vector3i(-1, 0, 0)) \
+                        + _neighbor_scalar(pressure_grid, p, Vector3i(0, 1, 0)) \
+                        + _neighbor_scalar(pressure_grid, p, Vector3i(0, -1, 0)) \
+                        + _neighbor_scalar(pressure_grid, p, Vector3i(0, 0, 1)) \
+                        + _neighbor_scalar(pressure_grid, p, Vector3i(0, 0, -1))
+                    next_p[get_cell_index(p)] = sum_p / 6.0
+        pressure_grid = next_p
+
+func apply_pressure_gradient() -> void:
+    # 速度减去压力梯度：v -= dt * grad(p)
+    var inv_2h := 1.0 / (2.0 * maxf(cell_size, 0.0001))
+    for z in range(grid_size.z):
+        for y in range(grid_size.y):
+            for x in range(grid_size.x):
+                var p := Vector3i(x, y, z)
+                var gx := (_neighbor_scalar(pressure_grid, p, Vector3i(1, 0, 0)) - _neighbor_scalar(pressure_grid, p, Vector3i(-1, 0, 0))) * inv_2h
+                var gy := (_neighbor_scalar(pressure_grid, p, Vector3i(0, 1, 0)) - _neighbor_scalar(pressure_grid, p, Vector3i(0, -1, 0))) * inv_2h
+                var gz := (_neighbor_scalar(pressure_grid, p, Vector3i(0, 0, 1)) - _neighbor_scalar(pressure_grid, p, Vector3i(0, 0, -1))) * inv_2h
+                var idx := get_cell_index(p)
+                var v := Vector3(velocity_grid[idx])
+                velocity_grid[idx] = v - Vector3(gx, gy, gz) * time_step
+
+func update_density() -> void:
+    # 由速度散度更新密度（不可压缩极限附近密度变化趋近于 0）
+    var inv_2h := 1.0 / (2.0 * maxf(cell_size, 0.0001))
+    for z in range(grid_size.z):
+        for y in range(grid_size.y):
+            for x in range(grid_size.x):
+                var p := Vector3i(x, y, z)
+                var div := (_neighbor_vel(velocity_grid, p, Vector3i(1, 0, 0)).x - _neighbor_vel(velocity_grid, p, Vector3i(-1, 0, 0)).x
+                    + _neighbor_vel(velocity_grid, p, Vector3i(0, 1, 0)).y - _neighbor_vel(velocity_grid, p, Vector3i(0, -1, 0)).y
+                    + _neighbor_vel(velocity_grid, p, Vector3i(0, 0, 1)).z - _neighbor_vel(velocity_grid, p, Vector3i(0, 0, -1)).z) * inv_2h
+                var idx := get_cell_index(p)
+                density_grid[idx] = maxf(0.0, float(density_grid[idx]) - div * time_step)
 ```
 
 ---
@@ -642,8 +720,8 @@ class_name AdaptiveTimeStep
 @export var target_fps: float = 60.0
 
 func calculate_time_step(delta: float) -> float:
-    var target_step = 1.0 / target_fps
-    return clamp(delta, min_time_step, max_time_step)
+    var target_step := 1.0 / maxf(target_fps, 1.0)
+    return clampf(lerpf(delta, target_step, 0.5), min_time_step, max_time_step)
 
 func simulate_with_adaptive_step(fluid: FluidGrid, delta: float):
     var time_step = calculate_time_step(delta)
@@ -990,12 +1068,14 @@ func _create_fluid_layer(layer: Dictionary, height: float):
     var emitter = GPUParticles3D.new()
     var particles = ParticleProcessMaterial.new()
     
-    # 设置粒子密度
-    particles.custom_a_validators = [layer["density"]]
-    
-    # 设置颜色
-    var colors = [layer["color"]]
-    particles.color_curve = _create_color_curve(colors)
+    # 粒子材质没有「密度」属性：密度差异通过下方重力与分层高度体现
+
+    # 设置颜色：color_ramp 接收 Gradient 资源（不是 color_curve）
+    var gradient := Gradient.new()
+    var layer_color: Color = layer["color"]
+    gradient.set_color(0, layer_color)
+    gradient.set_color(1, layer_color)
+    particles.color_ramp = gradient
     
     # 设置浮力（密度大的下沉）
     particles.gravity = Vector3(0, -9.8 * (layer["density"] / 1000.0 - 1.0), 0)
@@ -1017,9 +1097,12 @@ func is_floating(object_density: float, fluid_density: float) -> bool:
 
 ### 8.5 温度影响的粘度变化
 
+粘度模型与温度场分别保存为独立脚本文件（`ThermalFluidField` 通过组合持有粘度模型）：
+
 ```gdscript
 # 温度 - 粘度关系
 class_name TemperatureViscosityModel
+extends RefCounted
 
 @export var reference_viscosity: float = 0.001  # 参考温度下的粘度
 @export var reference_temperature: float = 20.0  # 参考温度（°C）
@@ -1040,7 +1123,11 @@ func get_viscosity_arrhenius(temperature: float, activation_energy: float) -> fl
     var A = reference_viscosity
     
     return A * exp(activation_energy / (R * T))
+```
 
+保存为 `thermal_fluid_field.gd`：
+
+```gdscript
 # 温度场中的流体
 class_name ThermalFluidField
 
@@ -1051,8 +1138,10 @@ extends Node3D
 
 var temperature_grid: Array = []
 var viscosity_grid: Array = []
+var _viscosity_model: TemperatureViscosityModel
 
 func _ready():
+    _viscosity_model = TemperatureViscosityModel.new()
     _initialize_grids()
 
 func _initialize_grids():
@@ -1068,17 +1157,17 @@ func update_temperature(x: int, y: int, z: int, temp: float):
     temperature_grid[index] = temp
     
     # 更新粘度
-    viscosity_grid[index] = get_viscosity(temp)
+    viscosity_grid[index] = _viscosity_model.get_viscosity(temp)
 
-func get_local_viscosity(position: Vector3) -> float:
-    var grid_pos = (position / cell_size).floor()
+func get_local_viscosity(world_pos: Vector3) -> float:
+    var grid_pos := Vector3i((world_pos / cell_size).floor())
     
     if _is_in_bounds(grid_pos):
         var index = grid_pos.x * grid_size.y * grid_size.z + \
                     grid_pos.y * grid_size.z + grid_pos.z
         return viscosity_grid[index]
     
-    return reference_viscosity
+    return _viscosity_model.reference_viscosity
 
 func _is_in_bounds(pos: Vector3i) -> bool:
     return pos.x >= 0 and pos.x < grid_size.x and \
@@ -1087,6 +1176,8 @@ func _is_in_bounds(pos: Vector3i) -> bool:
 ```
 
 ### 8.6 非牛顿流体（可选扩展）
+
+三种流体各自继承 `Node`、独立成脚本文件（不要合在同一个 `.gd` 里）：
 
 ```gdscript
 # 剪切增稠流体（如玉米淀粉 + 水）
@@ -1101,7 +1192,11 @@ extends Node
 func get_viscosity(shear_rate: float) -> float:
     # μ = μ_0 * (1 + k * shear_rate)
     return base_viscosity * (1.0 + thickening_rate * shear_rate)
+```
 
+保存为 `shear_thinning_fluid.gd`：
+
+```gdscript
 # 剪切稀化流体（如油漆、血液）
 class_name ShearThinningFluid
 
@@ -1116,7 +1211,11 @@ func get_viscosity(shear_rate: float) -> float:
     if shear_rate < 0.001:
         return base_viscosity
     return base_viscosity * pow(shear_rate, thinning_power - 1.0)
+```
 
+保存为 `bingham_fluid.gd`：
+
+```gdscript
 # 宾汉流体（如牙膏，需要屈服应力才能流动）
 class_name BinghamFluid
 
@@ -1178,7 +1277,7 @@ func get_viscosity(shear_stress: float, shear_rate: float) -> float:
 
 ---
 
-**上一篇**: [第 28 篇：车辆物理](/articles/28-vehicle-physics.md)
+**上一篇**: [第 28 篇：车辆物理](/articles/28-vehicle-physics.md)  
 **下一篇**: [第 30 篇：布料模拟](/articles/30-cloth-simulation.md)
 
 ---

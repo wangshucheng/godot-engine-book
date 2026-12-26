@@ -1,6 +1,6 @@
 # 第 58 篇：插件开发
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
 > **前置知识**: 无（建议先读第一卷引擎基础）  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
@@ -206,10 +206,11 @@ func write_plugin_setting(key: String, value: Variant) -> void:
     var settings := EditorInterface.get_editor_settings()
     settings.set_setting("plugins/my_plugin/%s" % key, value)
 
-func request_resource_preview(path: String) -> void:
+func request_resource_preview(path: String, receiver: Object, callback_method: StringName = &"_on_preview_ready") -> void:
+    # queue_resource_preview 收 4 个必填参数：路径、接收对象、回调方法名(StringName)、用户数据
     var previewer := EditorInterface.get_resource_previewer()
-    if previewer:
-        previewer.queue_resource_preview(path)
+    if previewer and receiver:
+        previewer.queue_resource_preview(path, receiver, callback_method, null)
 ```
 
 > **机制说明**：`EditorPlugin.add_inspector_plugin()` / `add_import_plugin()` /
@@ -324,14 +325,18 @@ extends EditorPlugin
 
 # 单例名：其它插件/脚本通过 Engine.get_singleton("PluginHub") 或直接
 # 把该脚本设为 Autoload 后按名字访问
-const HUB_SCRIPT := preload("res://addons/plugin_hub/plugin_hub.gd")
+var hub_script_path: String = "res://addons/plugin_hub/plugin_hub.gd"
 
 var _hub: Node
 
 func _enter_tree() -> void:
     # 方式一：add_autoload_singleton() 把脚本注册为 Autoload 单例
     # （等价于在「项目设置 → 自动加载」里添加一行）
-    add_autoload_singleton("PluginHub", HUB_SCRIPT)
+    # add_autoload_singleton 第二个参数是脚本路径字符串（不是 Script 对象）；用 load 检查存在性避免 preload 解析期绑死路径
+    if not ResourceLoader.exists(hub_script_path):
+        push_error("插件中枢脚本不存在：" + hub_script_path)
+        return
+    add_autoload_singleton("PluginHub", hub_script_path)
     _hub = get_node_or_null("/root/PluginHub")
 
     # 方式二：监听编辑器设置的任意变化信号
@@ -384,11 +389,14 @@ func _update(data: Variant) -> void:
 
 ### 3.2 事件系统
 
+事件定义与事件处理器分别保存为两个独立的工具脚本：
+
 ```gdscript
 # 事件系统
 # ⚠️ 面向编辑器的脚本必须加 @tool
 @tool
 class_name PluginEvents
+extends RefCounted
 
 signal plugin_event(event_type: String, data: Variant)
 
@@ -404,10 +412,15 @@ func remove_event_listener(callback: Callable):
     # 移除事件监听器
     if is_connected("plugin_event", callback):
         disconnect("plugin_event", callback)
+```
 
+保存为 `plugin_event_processor.gd`：
+
+```gdscript
 # 事件处理器
 @tool
 class_name PluginEventProcessor
+extends RefCounted
 
 func process_event(event_type: String, data: Variant):
     # 处理事件
@@ -433,15 +446,18 @@ func _handle_settings_change(data: Variant):
 
 ### 3.3 信号系统
 
+信号定义脚本保存为 `plugin_signals.gd`：
+
 ```gdscript
 # 信号系统
 # ⚠️ 面向编辑器的脚本必须加 @tool
 @tool
 class_name PluginSignals
+extends RefCounted
 
 signal button_pressed
-signal menu_item_selected
-signal property_changed
+signal menu_item_selected(item: String)
+signal property_changed(property: String, value: Variant)
 
 func connect_button_pressed(callback: Callable):
     # 4.x 推荐用 Signal.connect()（button_pressed.connect(callback)），
@@ -462,10 +478,15 @@ func emit_menu_item_selected(item: String):
 
 func emit_property_changed(property: String, value: Variant):
     property_changed.emit(property, value)
+```
 
+下面的处理器继承 `PluginSignals`，因此可以直接调用基类的 `emit_*` 方法（保存为 `plugin_signal_processor.gd`）：
+
+```gdscript
 # 信号处理器
 @tool
 class_name PluginSignalProcessor
+extends PluginSignals
 
 func handle_button_press():
     # 处理按钮按下
@@ -577,11 +598,11 @@ func _install_files(files: Array, plugin_path: String) -> bool:
     # 正确做法：用标志位累加，循环结束后再 return。
     var all_ok := true
     for file in files:
-        var file_path := plugin_path + "/" + file["path"]
+        var file_path: String = plugin_path + "/" + str(file["path"])
         var file_content: String = file["content"]
 
         # 目标目录可能还不存在
-        var dir_path := file_path.get_base_dir()
+        var dir_path: String = file_path.get_base_dir()
         if not DirAccess.dir_exists_absolute(dir_path):
             DirAccess.make_dir_recursive_absolute(dir_path)
 
@@ -752,7 +773,7 @@ const REQUIRED_PLUGINS := ["my_dependency"]
 func _enter_tree() -> void:
     for dep in REQUIRED_PLUGINS:
         if not EditorInterface.is_plugin_enabled(dep):
-            push_warning("插件 %s 需要先启用依赖插件：%s" % [get_plugin_name(), dep])
+            push_warning("插件 %s 需要先启用依赖插件：%s" % [_get_plugin_name(), dep])
 ```
 
 ---
@@ -885,11 +906,11 @@ func _ready():
 
 func _check_for_updates():
     # 检查更新：本地版本从 plugin.cfg 读，线上版本用 HTTPRequest 查
-    var local_version := _get_installed_version(get_plugin_name())
-    var remote_version := _get_remote_version(get_plugin_name())
+    var local_version := _get_installed_version(_get_plugin_name())
+    var remote_version := _get_remote_version(_get_plugin_name())
     if remote_version.is_empty() or remote_version == local_version:
         return
-    print("插件 %s 有新版本：%s → %s" % [get_plugin_name(), local_version, remote_version])
+    print("插件 %s 有新版本：%s → %s" % [_get_plugin_name(), local_version, remote_version])
 
 func _get_installed_version(dir_name: String) -> String:
     # ⚠️ plugin.cfg 是 INI 格式，用 JSON.parse() 读一定失败，必须用 ConfigFile
@@ -968,7 +989,7 @@ func _add_repository_to_manager(repo: Dictionary):
     # 而不是靠名字查找（编辑器没有「按名字获取插件实例」的 API）
     var manager: Node = get_node_or_null("/root/PluginManagerBridge")
     if manager and manager.has_method("add_repository"):
-        manager.add_repository(repo)
+        manager.call("add_repository", repo)  # 变量静态类型是 Node，用 call 调用自定义方法
 ```
 
 > **机制说明**：AssetLib 的搜索/下载是**编辑器内建功能**
@@ -1014,7 +1035,7 @@ func _add_repository_to_manager(repo: Dictionary):
 - **官方文档 · 创建与使用插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/index.html>
 - **官方文档 · 检查器插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/inspector_plugins.html>
 - **官方文档 · 导入插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/import_plugins.html>
-- **官方文档 · 插件命令行**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/command_line_editor.html>
+- **官方文档 · 插件命令行**: <https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html>
 - **AssetLib**: <https://godotengine.org/asset-library>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorplugin.html>
 - **源码位置**: `editor/plugins/editor_plugin.cpp`, `editor/editor_node.cpp`（解析 `plugin.cfg`）
@@ -1035,11 +1056,11 @@ func _add_repository_to_manager(repo: Dictionary):
 
 ---
 
-**上一篇**: [第 60 篇：C# 集成和脚本性能优化](/articles/60-csharp-and-script-optimization.md)
+**上一篇**: [第 60 篇：C# 集成和脚本性能优化](/articles/60-csharp-and-script-optimization.md)  
 **下一篇**: [第 61 篇：高级编辑器扩展](/articles/61-advanced-editor-extensions.md)
 
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,800 字（不含代码块）（不含代码块）*  
+*字数：约 1,900 字（不含代码块）*  
 *状态：✅ 完成*

@@ -1,7 +1,7 @@
 # 第 40 篇：角色动画
 
 > **本卷定位**: 第四卷 动画系统（8 篇）  
-> **前置知识**: 第 39 章 动画混合  
+> **前置知识**: 第 39 篇 动画混合  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -279,7 +279,7 @@ extends Node3D
 @export var target_node: Node3D
 
 func _ready():
-    if skeleton and not bone_name.empty():
+    if skeleton and not bone_name.is_empty():
         # 连接更新信号
         skeleton.skeleton_updated.connect(_on_skeleton_updated)
 
@@ -318,7 +318,7 @@ extends Node3D
 @export var follow_amount: float = 1.0
 
 func _ready():
-    if skeleton and not bone_name.empty() and not target_bone.empty():
+    if skeleton and not bone_name.is_empty() and not target_bone.is_empty():
         skeleton.skeleton_updated.connect(_on_skeleton_updated)
 
 func _on_skeleton_updated():
@@ -521,28 +521,28 @@ class_name CharacterAnimationCache
 var _libraries: Dictionary = {}
 
 func get_library(key: StringName) -> AnimationLibrary:
-    if _libraries.has(key):
-        return _libraries[key]
+	if _libraries.has(key):
+		return _libraries[key]
 
-    var lib := AnimationLibrary.new()
-    for anim_name in [&"idle", &"walk", &"run"]:
-        var anim := Animation.new()
-        anim.length = 1.0
+	var lib := AnimationLibrary.new()
+	for anim_name in [&"idle", &"walk", &"run"]:
+		var anim := Animation.new()
+		anim.length = 1.0
 
-        # 一条 TYPE_TRANSFORM_3D 轨道即可同时驱动位置 / 旋转 / 缩放；
-        # 不存在 TRANSFORM_3D、ROTATION、SCALE 三种并列的轨道类型。
-        var track_idx := anim.add_track(Animation.TYPE_TRANSFORM_3D)
-        anim.track_set_path(track_idx, NodePath("Skeleton3D:Root"))
-        anim.track_insert_key(track_idx, 0.0, [Vector3.ZERO, Quaternion.IDENTITY, Vector3.ONE])
-        anim.track_insert_key(track_idx, 1.0, [Vector3(0, 1, 0), Quaternion.IDENTITY, Vector3.ONE])
+		# Godot 4 中 3D 位置、旋转、缩放是三种独立轨道（TYPE_POSITION_3D / TYPE_ROTATION_3D / TYPE_SCALE_3D），
+		# 不存在合并的 TYPE_TRANSFORM_3D；这里用骨骼位置轨道演示缓存合成：
+		var track_idx := anim.add_track(Animation.TYPE_POSITION_3D)
+		anim.track_set_path(track_idx, NodePath("Skeleton3D:Root"))
+		anim.position_track_insert_key(track_idx, 0.0, Vector3.ZERO)
+		anim.position_track_insert_key(track_idx, 1.0, Vector3(0, 1, 0))
 
-        lib.add_animation(anim_name, anim)
+		lib.add_animation(anim_name, anim)
 
-    _libraries[key] = lib
-    return lib
+	_libraries[key] = lib
+	return lib
 
 func clear_cache() -> void:
-    _libraries.clear()
+	_libraries.clear()
 ```
 
 ### 5.2 角色动画LOD
@@ -553,6 +553,8 @@ func clear_cache() -> void:
 ```gdscript
 # 角色动画 LOD：按距离调整状态机与混合树的复杂度
 class_name CharacterAnimationLOD
+
+extends Node
 
 @export var lod_distances: Array[float] = [20.0, 50.0, 100.0]
 
@@ -708,6 +710,7 @@ extends Node3D
 @export var tree: AnimationTree
 
 var playback: AnimationNodeStateMachinePlayback
+var velocity: Vector3 = Vector3.ZERO  # 由角色移动脚本同步的速度
 
 func _ready():
     # 绑定骨骼到网格：MeshInstance3D.skeleton 是 NodePath
@@ -718,8 +721,9 @@ func _ready():
     if animation_player:
         animation_player.root_node = animation_player.get_path_to(skeleton)
 
-    tree.active = true
-    playback = tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
+    if tree:
+        tree.active = true
+        playback = tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
 
 func _process(_delta):
     # 根据状态更新骨骼动画
@@ -1049,7 +1053,11 @@ func _apply_gesture_phase():
     var phase = phases[gesture_phase]
     
     # 应用旋转（简化）
-    hand_target.transform.basis = Basis.from_euler(deg_to_rad(phase["rotation"]))
+    if hand_target == null:
+        return
+    # from_euler 接收 Vector3（弧度）；deg_to_rad 只接受单个 float，角度向量整体换算
+    var euler_rad: Vector3 = Vector3(phase["rotation"]) * (PI / 180.0)
+    hand_target.transform.basis = Basis.from_euler(euler_rad)
 
 # 手势混合
 func blend_gestures(gesture_a: String, gesture_b: String, weight: float):
@@ -1092,7 +1100,7 @@ func blend_gestures(gesture_a: String, gesture_b: String, weight: float):
 # 角色动画 LOD 系统
 class_name CharacterAnimationLODSystem
 
-extends Node
+extends Node3D
 
 @export var lod_distances: Array[float] = [20.0, 50.0, 100.0]
 @export var player: Node3D
@@ -1110,7 +1118,7 @@ enum LODLevel {
 func _ready():
     animation_tree = $AnimationTree
 
-func _process(delta):
+func _process(_delta: float):
     if not player:
         return
     
@@ -1156,12 +1164,32 @@ func _on_lod_changed():
         LODLevel.DISABLED:
             animation_tree.set_process(false)
 
+func _update_full_animation() -> void:
+    if animation_tree:
+        animation_tree.set_process(true)
+
+func _update_simplified_animation() -> void:
+    if animation_tree:
+        animation_tree.set_process(true)
+
+func _update_minimal_animation() -> void:
+    if animation_tree:
+        animation_tree.set_process(true)
+
+func _reduce_update_rate() -> void:
+    if animation_tree:
+        animation_tree.set_process(false)
+
 func _enable_all_features():
     # 启用所有功能
     pass
 
 func _disable_ik():
     # 禁用 IK
+    pass
+
+func _disable_expressions():
+    # 关闭表情/面部动画轨道（LOD 降级）
     pass
 
 func _simplify_blend_tree():
@@ -1604,7 +1632,7 @@ func _get_slope_angle() -> float:
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 39 篇：动画混合](/articles/39-animation-blending.md)
+**上一篇**: [第 39 篇：动画混合](/articles/39-animation-blending.md)  
 **下一篇**: [第 41 篇：动画曲线](/articles/41-animation-curves.md)
 
 ---

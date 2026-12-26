@@ -5,6 +5,7 @@
 > 接着落到工程侧：`uniform` / `varying` / `group_uniforms`（uniform 分组）的组织方式，`Shader` 与 `ShaderMaterial` 的运行时接口，以及 3.x → 4.x 的内置名迁移对照。
 > 读完你应该能拿着这份表逐条核对官方参考，而不是"抄一段能跑就算"。
 
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 16 篇《材质系统》
 > **难度**：进阶
 
@@ -416,7 +417,7 @@ void vertex() {
 }
 
 void fragment() {
-    ALBEDO = vec3(v_face_id % 2);
+    ALBEDO = vec3(float(v_face_id % 2));  // GDShader 没有 vec3(int) 重载，先转 float
 }
 ```
 
@@ -1115,7 +1116,7 @@ Godot 3.x 的内置变量是小写下划线风格，4.x 改成了大写下划线
 
 ---
 
-**上一篇**: [第 16 篇：材质系统](/articles/16-material-system.md)
+**上一篇**: [第 16 篇：材质系统](/articles/16-material-system.md)  
 **下一篇**: [第 18 篇：2D 渲染](/articles/18-2d-rendering.md)
 
 ---

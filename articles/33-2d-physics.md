@@ -1,6 +1,6 @@
 # 第 33 篇：2D 物理系统
 
-> **本卷定位**: 第三卷 物理系统（续篇）
+> **本卷定位**: 第三卷 物理系统（14 篇）  
 > **前置知识**: 第 23 篇 物理架构、第 24 篇 刚体物理
 > **难度等级**: ⭐⭐ 中级
 > **本章导读**：2D 物理**不是** 3D 物理的简化版，而是 `PhysicsServer2D` 一套独立实现，类型与接口都不与 3D 互通。
@@ -416,6 +416,7 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 extends RigidBody2D
 
 @export var thrust := 0.0
+@export var jump_impulse: float = 12.0
 var _pending_jump := false
 
 # 正确示范：冲量用于一次性事件，力用于持续推力
@@ -450,6 +451,12 @@ extends Area2D
 func _ready() -> void:
     body_entered.connect(_on_body_entered)   # 物理体进入
     area_entered.connect(_on_area_entered)   # 其他区域进入
+
+func _on_body_entered(body: Node2D) -> void:
+    print("物理体进入：", body.name)
+
+func _on_area_entered(area: Area2D) -> void:
+    print("区域进入：", area.name)
 ```
 
 | 属性 | 说明 |
@@ -478,6 +485,8 @@ func _ready() -> void:
 # 伤害区（Area2D）
 extends Area2D
 
+@export var damage: int = 10
+
 func _ready() -> void:
 	monitoring = true      # 我要检测玩家进来
 	monitorable = false    # 但我不想被别的 Area2D 检测到（防止重复结算）
@@ -485,7 +494,7 @@ func _ready() -> void:
 
 func _on_body_entered(body: Node2D) -> void:
 	if body is Player:
-		body.take_damage(damage)
+		body.call("take_damage", damage)  # body 静态类型为 Node2D，自定义方法用 call 调用
 ```
 
 ```gdscript
@@ -682,7 +691,7 @@ func _physics_process(_delta: float) -> void:
 	if collision == null:
 		return
 	var body_rid := collision.get_collider_rid()
-	var tile_layer := $TileMapLayer
+	var tile_layer := $TileMapLayer as TileMapLayer
 	if tile_layer.has_body_rid(body_rid):
 		var coords := tile_layer.get_coords_for_body_rid(body_rid)
 		print("踩到了格子：", coords)
@@ -709,6 +718,8 @@ extends CharacterBody2D
 @export var jump_velocity := -420.0
 @export var acceleration := 2400.0
 @export var friction := 3000.0
+@export var coyote_time: float = 0.12
+@export var jump_buffer: float = 0.12
 
 var _coyote := 0.0
 var _buffer := 0.0
@@ -794,7 +805,7 @@ func _physics_process(delta: float) -> void:
 
 ---
 
-**上一篇**: [第 32 篇：物理性能优化](/articles/32-physics-performance-optimization.md)
+**上一篇**: [第 32 篇：物理性能优化](/articles/32-physics-performance-optimization.md)  
 **下一篇**: [第 34 篇：Jolt Physics](/articles/34-jolt-physics.md)
 
 ---

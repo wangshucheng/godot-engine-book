@@ -1,7 +1,7 @@
 # 第 32 篇：物理性能优化
 
-> **本卷定位**: 第三卷 物理系统（10 篇）  
-> **前置知识**: 第 31 章 破坏系统  
+> **本卷定位**: 第三卷 物理系统（14 篇）  
+> **前置知识**: 第 31 篇 破坏系统  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
 ---
@@ -164,6 +164,7 @@ func save_report(text: String) -> void:
 ```gdscript
 # 碰撞层分析
 class_name CollisionLayerOptimizer
+extends Node
 
 # Godot 4 没有“全局碰撞层表”：层（layer）与掩码（mask）是每个碰撞体上的 32 位掩码。
 # 位所代表的含义在项目设置中命名：layer_names/3d_physics/layer_1 … layer_32
@@ -208,6 +209,7 @@ func prune_unused_layers() -> void:
 ```gdscript
 # 碰撞形状优化
 class_name CollisionShapeOptimizer
+extends Node
 
 @export var max_convex_points: int = 32
 
@@ -223,13 +225,17 @@ func shrink_shapes_safely(ratio: float = 0.95) -> void:
                 continue
 
             var shape := child.shape.duplicate() as Shape3D
+            # GDScript 不会因 is 判断自动收窄变量静态类型，需用 as 转成具体形状子类
             if shape is BoxShape3D:
-                shape.size *= ratio
+                var box := shape as BoxShape3D
+                box.size *= ratio
             elif shape is SphereShape3D:
-                shape.radius *= ratio
+                var sph := shape as SphereShape3D
+                sph.radius *= ratio
             elif shape is CapsuleShape3D:
-                shape.radius *= ratio
-                shape.height *= ratio
+                var cap := shape as CapsuleShape3D
+                cap.radius *= ratio
+                cap.height *= ratio
             else:
                 continue
             child.shape = shape
@@ -244,12 +250,12 @@ func audit_shapes() -> Array[String]:
             if child is not CollisionShape3D or child.shape == null:
                 continue
 
-            var shape := child.shape
+            var shape: Shape3D = (child as CollisionShape3D).shape
             if shape is ConcavePolygonShape3D:
                 # 凹多边形与动态刚体不兼容，窄相位开销也最高
                 report.append("%s：动态刚体使用了 ConcavePolygonShape3D，应改为凸分解或图元" % body.name)
             elif shape is ConvexPolygonShape3D:
-                var points := shape.get_points()
+                var points: PackedVector3Array = (shape as ConvexPolygonShape3D).get_points()
                 if points.size() > max_convex_points:
                     report.append("%s：凸包顶点 %d 个，建议简化到 %d 以内" % [
                         body.name, points.size(), max_convex_points])
@@ -261,6 +267,7 @@ func audit_shapes() -> Array[String]:
 ```gdscript
 # 碰撞过滤收窄
 class_name CollisionFilterOptimizer
+extends Node
 
 # Godot 只提供 layer / mask 两个 32 位掩码，不存在独立的“碰撞组”概念。
 # 场景树里的 add_to_group() 只是逻辑分组，不参与物理过滤。
@@ -275,7 +282,7 @@ func audit_masks() -> void:
     for body in get_tree().get_nodes_in_group("rigid_bodies"):
         if body is not CollisionObject3D:
             continue
-        var overly_broad := body.collision_mask & ~occupied
+        var overly_broad: int = (body as CollisionObject3D).collision_mask & ~occupied
         if overly_broad != 0:
             print("%s 的 mask 命中了 %d 个空层位，可安全移除" % [
                 body.name, _count_bits(overly_broad)])
@@ -304,6 +311,7 @@ func _count_bits(value: int) -> int:
 ```gdscript
 # 刚体数量优化
 class_name RigidBodyOptimizer
+extends Node
 
 @export var max_active_bodies: int = 1000
 
@@ -374,6 +382,7 @@ func spawn_at(position: Vector3) -> RigidBody3D:
 ```gdscript
 # 关节数量优化
 class_name JointOptimizer
+extends Node
 
 @export var max_active_joints: int = 50
 
@@ -405,7 +414,7 @@ func remove_inactive_joints() -> void:
 
         var a := joint.get_node_or_null(joint.node_a)
         var b := joint.get_node_or_null(joint.node_b)
-        var both_idle := a is RigidBody3D and b is RigidBody3D and a.sleeping and b.sleeping
+        var both_idle: bool = a is RigidBody3D and b is RigidBody3D and (a as RigidBody3D).sleeping and (b as RigidBody3D).sleeping
 
         if both_idle:
             joint.set_meta("idle_time", float(joint.get_meta("idle_time", 0.0)) + dt)
@@ -576,32 +585,41 @@ func generate_report() -> void:
 ### 6.1 物理对象池
 
 ```gdscript
-# 物理对象池
+# 物理对象池：刚体池见第 24 篇 9.2 节，关节池见本篇 4.2 节
 class_name PhysicsObjectPool
 
-var rigid_body_pool: PhysicsRigidBodyPool
+extends Node
+
+@export var body_scene: PackedScene
+@export var joint_scene: PackedScene
+
+var rigid_body_pool: RigidBodyPool
 var joint_pool: JointPool
 
 func _ready():
-    # 初始化池
-    rigid_body_pool = PhysicsRigidBodyPool.new(RigidBody3D.new(), 100)
-    joint_pool = JointPool.new(HingeJoint3D.new(), 50)
+    # 两个池的构造参数都是「场景 + 初始数量」
+    rigid_body_pool = RigidBodyPool.new(body_scene, 100)
+    joint_pool = JointPool.new(joint_scene, 50)
 
 func create_rigid_body(position: Vector3) -> RigidBody3D:
-    return rigid_body_pool.get_rigid_body(position)
+    return rigid_body_pool.get_body(position)
 
-func return_rigid_body(body: RigidBody3D):
-    rigid_body_pool.return_rigid_body(body)
+func return_rigid_body(body: RigidBody3D) -> void:
+    rigid_body_pool.return_body(body)
 
-func create_joint(node_a: Node3D, node_b: Node3D) -> RigidBody3D:
+func create_joint(node_a: Node3D, node_b: Node3D) -> Joint3D:
     return joint_pool.get_joint(node_a, node_b)
 
-func return_joint(joint: RigidBody3D):
+func return_joint(joint: Joint3D) -> void:
     joint_pool.return_joint(joint)
 
-func cleanup():
-    rigid_body_pool.cleanup_pool()
+func cleanup() -> void:
     joint_pool.cleanup_pool()
+    # RigidBodyPool 没有 cleanup_pool()，直接释放池内实例
+    for body in rigid_body_pool.pool:
+        if is_instance_valid(body):
+            body.queue_free()
+    rigid_body_pool.pool.clear()
 ```
 
 ### 6.2 分层管理
@@ -609,10 +627,11 @@ func cleanup():
 ```gdscript
 # 分层物理管理
 class_name PhysicsLayerManager
+extends Node
 
 @export var physics_layers: Array = [16, 32, 64, 128]  # 碰撞层
 
-func assign_layer(object: Node3D, layer: int):
+func assign_layer(object: CollisionObject3D, layer: int):
     object.collision_layer = layer
 
 func check_layer_usage():
@@ -634,6 +653,7 @@ func check_layer_usage():
 ```gdscript
 # 性能测试框架
 class_name PerformanceTestFramework
+extends Node
 
 @export var test_scenes: Array = ["scene1.tscn", "scene2.tscn", "scene3.tscn"]
 @export var test_duration: float = 10.0
@@ -1212,7 +1232,7 @@ func _find_mesh_instance(node: Node) -> MeshInstance3D:
 
 ---
 
-**上一篇**: [第 31 篇：破坏系统](/articles/31-destruction-systems.md)
+**上一篇**: [第 31 篇：破坏系统](/articles/31-destruction-systems.md)  
 **下一篇**: [第 33 篇：2D 物理系统](/articles/33-2d-physics.md)
 
 ---

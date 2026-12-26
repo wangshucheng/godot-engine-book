@@ -1,6 +1,6 @@
 # 第 72 篇：自定义模块 vs GDExtension 选型与实战
 
-> **本卷定位**: 引擎扩展开发卷  
+> **本卷定位**: 第九卷 引擎扩展开发（4 篇）  
 > **前置知识**: C++ 基础、SCons 构建（建议先读本卷前几篇）  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家
 
@@ -158,7 +158,7 @@ Godot 4.x 提供了两条原生扩展路线：**自定义模块（Custom Module�
 
 ```
 audio_fx_ext/
-├── godot-cpp/                # godot-cpp 绑定（git submodule，分支与目标引擎版本对应）
+├── godot-cpp/                # godot-cpp 绑定（git submodule，固定 tag 10.0.1-stable）
 ├── thirdparty/
 │   └── libsoundfx/           # 第三方库：头文件 + 预编译二进制
 │       ├── include/soundfx.h
@@ -174,16 +174,17 @@ audio_fx_ext/
         └── audio_fx.gdextension   # 引擎加载描述文件
 ```
 
-准备工作与官方教程一致：克隆 godot-cpp（**分支必须对应目标引擎版本**，例如面向 Godot 4.3 就用 `4.3` 分支），先构建一次绑定库：
+准备工作与官方教程一致：godot-cpp 自 v10 起独立版本编号（官方仓库没有 `4.3`、`4.7` 这类小版本分支），用固定 tag 锁定代码，并用 `api_version` 指定构建的目标 API 小版本。本书基线为 Godot 4.7.2，本例统一使用 tag **`10.0.1-stable`** 与 `api_version=4.7`，先构建一次绑定库：
 
 ```bash
-git submodule add -b 4.3 https://github.com/godotengine/godot-cpp
+git submodule add -b 10.0.1-stable https://github.com/godotengine/godot-cpp
 cd godot-cpp
-scons platform=windows -j8      # 生成 godot-cpp/bin/ 下的静态库
+git checkout 10.0.1-stable
+scons platform=windows api_version=4.7 -j8      # 生成 godot-cpp/bin/ 下的静态库（api_version 为两段格式）
 cd ..
 ```
 
-如需比 godot-cpp 自带元数据更新的 API，可运行 `godot --dump-extension-api` 生成 `extension_api.json`，再以 `custom_api_file=<路径>` 传给 SCons。
+`api_version` 在 godot-cpp `10.0.1-stable` 中的合法取值为 `"4.3"`、`"4.4"`、`"4.5"`、`"4.6"`、`"4.7"`、`"4.8"`（不写三段 `"4.7.2"`）。如需比 godot-cpp 自带元数据更新的 API，可运行 `godot --dump-extension-api` 生成 `extension_api.json`，再以 `custom_api_file=<路径>` 传给 SCons（显式传 `custom_api_file` 时不再强制 `api_version`）。
 
 ### 3.2 封装节点：audio_fx_player.h
 
@@ -411,8 +412,8 @@ GDExtensionBool GDE_EXPORT audio_fx_library_init(
 import os
 import sys
 
-# 引入 godot-cpp 的构建环境（平台、架构、target 等参数全部由它处理）
-env = SConscript("godot-cpp/SConstruct")
+# 引入 godot-cpp 的构建环境（api_version 指定目标 API 小版本；平台、架构、target 等参数全部由它处理）
+env = SConscript("godot-cpp/SConstruct", {"api_version": "4.7"})
 
 # 我们的源码与头文件路径
 env.Append(CPPPATH=["src/", "thirdparty/libsoundfx/include/"])
@@ -448,10 +449,12 @@ else:
 Default(library)
 ```
 
-编译命令（发布构建记得加 `target=template_release`）：
+上面 `SConscript` 第二个参数字典里的 `api_version` 是传给 godot-cpp `SConstruct` 的默认值（官方 README 推荐写法，内部经 `Import("api_version")` 接收），避免漏传时报 `api_version` 缺失错误；命令行再显式写 `api_version=4.7` 可确保覆盖默认值。
+
+编译命令（发布构建记得加 `target=template_release` 与 `api_version=4.7`）：
 
 ```bash
-scons platform=windows target=template_debug -j8
+scons platform=windows target=template_debug api_version=4.7 -j8
 ```
 
 > **macOS 的 `.framework` 打包（不可省略的两步）**
@@ -500,7 +503,7 @@ scons platform=windows target=template_debug -j8
 [configuration]
 
 entry_symbol = "audio_fx_library_init"
-compatibility_minimum = "4.3"
+compatibility_minimum = "4.7.2"
 reloadable = true
 
 [libraries]
@@ -522,7 +525,7 @@ windows.release.x86_64 = { "res://bin/soundfx.dll": "" }
 
 三个字段值得强调：
 
-- `compatibility_minimum`：声明扩展要求的最低 Godot 版本，防止旧版本引擎误载新扩展。本书基线是 4.3，所以写 `"4.3"`——用 4.3 分支的 godot-cpp 构建却声明兼容 4.1，等于对引擎谎报了自己的 ABI 边界。
+- `compatibility_minimum`：声明扩展要求的**最低运行引擎版本下限**，防止旧版本引擎误载新扩展。注意区分三个概念：本书基线（4.7.2）是编写与核对示例的固定版本；godot-cpp v10 的 `api_version`（两段小版本，如 `"4.7"`）是构建目标 API；`compatibility_minimum` 是写给用户运行引擎看的加载门槛（两段或三段补丁号均可）。本例按本书 4.7.2 基线、godot-cpp tag `10.0.1-stable` 与 `api_version=4.7` 构建，所以写 `"4.7.2"`——若构建目标为 4.7 却声明兼容 `"4.1"`，等于对引擎谎报了自己的 ABI 边界；若只用旧版 API 并把构建 `api_version` 降到 `"4.3"`，才可相应调低该下限。
 - `reloadable = true`：debug 构建下，重新编译后编辑器自动热重载扩展，免重启——这是 GDExtension 迭代效率高的关键一环。
 - `[dependencies]`：声明随扩展一起打包的第三方动态库，导出项目时引擎只会带出当前平台需要的文件，不会把 Windows 的 `.dll` 塞进 Linux 包。
 
@@ -534,7 +537,11 @@ windows.release.x86_64 = { "res://bin/soundfx.dll": "" }
 extends Node
 
 func _ready() -> void:
-    var player := AudioFXPlayer.new()
+    # AudioFXPlayer 由本篇 GDExtension 注册；用 ClassDB.instantiate 动态实例化避免未加载扩展时静态编译失败
+    var player = ClassDB.instantiate("AudioFXPlayer")
+    if player == null:
+        push_warning("AudioFXPlayer 未注册，请先构建并加载扩展")
+        return
     add_child(player)
     player.volume = 0.8
     player.playback_finished.connect(_on_playback_finished)
@@ -808,7 +815,7 @@ def get_doc_classes():
 把模块目录放进引擎源码 `modules/` 后正常编译引擎即可；若想模块独立维护（单独的 git 仓库），用外部目录：
 
 ```bash
-scons platform=windows custom_modules=../my_modules -j8
+scons platform=windows custom_modules=../my_modules -j8   # 引擎模块构建：编译进引擎，不经 godot-cpp，不传目标绑定参数
 ```
 
 **一个必须记住的警告**（官方文档特别强调）：如果模块要在运行时使用而不只是编辑器，你必须**重新编译每一个要用的导出模板**，并在导出预设里指定自定义模板路径。否则导出后的游戏里没有你的模块代码，运行直接报错。
@@ -946,8 +953,8 @@ void NetClient::connect_to_server(const String &p_url) {
 ```
 ABI 兼容三定律:
 ┌──────────────────────────────────────────────────────────────┐
-│ 1. godot-cpp 分支必须对应目标引擎版本                        │
-│    面向 Godot 4.3 就用 godot-cpp 的 4.3 分支。               │
+│ 1. godot-cpp 用固定 tag 锁定，目标小版本显式指定                │
+│    面向 4.7 构建：tag 10.0.1-stable，目标小版本 4.7。            │
 │    用 master 分支构建的扩展不保证能在稳定版引擎上运行。     │
 │                                                              │
 │ 2. 向后兼容是单向的，且有实验性保留                          │
@@ -961,7 +968,7 @@ ABI 兼容三定律:
 └──────────────────────────────────────────────────────────────┘
 ```
 
-配套工程实践：
+配套工程实践（本书 4.7.2 基线下构建命令为 `scons platform=<平台> api_version=4.7 ...`，`api_version` 与 `.gdextension` 运行下限的关系见第 3 节）：
 
 - 在 `.gdextension` 中始终设置 `compatibility_minimum`，让版本不匹配时失败得明明白白，而不是神秘崩溃。
 - CI 里对每个目标引擎版本跑一次「加载冒烟测试」：无头启动 `godot --headless --quit`，能加载不报错即通过。
@@ -999,7 +1006,7 @@ ABI 兼容三定律:
 │   └─ 只用编辑器 + 已编译扩展，写 GDScript，零 C++ 环境     │
 │                                                            │
 │  版本对齐规则:                                             │
-│   - 引擎版本、godot-cpp 分支、扩展 compatibility_minimum   │
+│   - 引擎版本、绑定库 tag 与构建目标、扩展最低兼容版本                  │
 │     三者写入仓库根的 VERSIONS.md，升级时一起改             │
 │   - 引擎组发布新构建 → 扩展组 re-tag → CI 重新出全部平台包 │
 └────────────────────────────────────────────────────────────┘
@@ -1007,7 +1014,8 @@ ABI 兼容三定律:
 
 几个落地细节：
 
-- **godot-cpp 用 git submodule 管理**，并在 CI 中校验 submodule 指向的分支与目标引擎版本一致——这是新手团队最常踩的坑。
+- **版本对齐三件套写入 `VERSIONS.md`**：引擎版本、godot-cpp tag（如 `10.0.1-stable`）与构建 `api_version`、扩展 `compatibility_minimum` 一起记录，升级时同步修改。
+- **godot-cpp 用 git submodule 管理**并锁定到明确 tag（如 `10.0.1-stable`），在 CI 中校验子模块锁定版本以及 `SConstruct`/命令行中的目标 API 参数（`api_version`）与目标引擎一致——这是新手团队最常踩的坑。
 - 模块仓库与引擎仓库分离（`custom_modules` 选项就是为此而生），引擎目录保持 pristine，升级引擎 = 换引擎目录，模块原封不动。
 - 模块的单测可以随引擎跑：在模块下建 `tests/` 目录，写 `test_*.h`，用 `scons tests=yes` 编译后以 `godot --test --source-file="*test_xxx*" --success` 执行，纳入引擎组的 CI。
 
@@ -1068,14 +1076,15 @@ ABI 兼容三定律:
 3. **两条路线共享同一套注册体系**，`GDCLASS` / `_bind_methods` / `ClassDB` 的写法在两边一致，学习成本可复用
 4. **混合架构的关键在通信**，模块注册的类和单例通过 ClassDB / Engine 对 GDExtension 可见
 5. **维护成本决定长期选型**，模块意味着背着引擎 fork，升级成本必须计入决策
-6. **ABI 兼容有明确规则**，godot-cpp 分支对齐引擎版本、向后兼容单向、`compatibility_minimum` 兜底
+6. **ABI 兼容有明确规则**，godot-cpp 固定 tag 与构建目标 `api_version` 对齐、向后兼容单向、`compatibility_minimum` 兜底
 
 ### 关键术语
 
 | 术语 | 解释 |
 |------|------|
 | GDExtension | Godot 4.x 的运行时原生扩展机制，以动态库形式加载 |
-| godot-cpp | GDExtension 的官方 C++ 绑定库，分支对应引擎版本 |
+| godot-cpp | GDExtension 的官方 C++ 绑定库；v10 起独立版本编号，用固定 tag 与 api_version 指定目标 API |
+| api_version | godot-cpp v10 的构建参数，指定生成绑定的目标 API 小版本（两段格式，如 4.7） |
 | gdextension_interface.h | 引擎与扩展通信的 C ABI 接口 |
 | extension_api.json | 引擎导出给扩展的 API 清单，`godot --dump-extension-api` 生成 |
 | .gdextension 文件 | 扩展加载描述文件，声明入口符号、各平台库路径、依赖 |
@@ -1091,8 +1100,8 @@ ABI 兼容三定律:
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [What is GDExtension?](https://docs.godotengine.org/en/stable/tutorials/scripting/gdextension/what_is_gdextension.html)
-- **官方文档**: [GDExtension C++ example](https://docs.godotengine.org/en/stable/tutorials/scripting/gdextension/gdextension_cpp_example.html)
+- **官方文档**: [What is GDExtension?](https://docs.godotengine.org/en/stable/engine_details/engine_api/gdextension/what_is_gdextension.html)
+- **官方文档**: [GDExtension C++ example](https://docs.godotengine.org/en/stable/tutorials/scripting/cpp/gdextension_cpp_example.html)
 - **官方文档**: [Custom modules in C++](https://docs.godotengine.org/en/latest/engine_details/engine_api/custom_modules_in_cpp.html)
 - **官方文档**: [Extending the engine API（引擎 API 扩展总览）](https://docs.godotengine.org/en/latest/engine_details/engine_api/index.html)
 - **源码位置**: 引擎模块目录 `godot/modules/`；资源加载器 `godot/core/io/resource_loader.h`；godot-cpp 绑定 [github.com/godotengine/godot-cpp](https://github.com/godotengine/godot-cpp)
@@ -1115,11 +1124,11 @@ ABI 兼容三定律:
 
 ## 📋 下一章预告
 
-**附录 A：术语表**
+**第 68 篇：项目总结**
 
-- 全书核心术语的统一定义与索引（`ClassDB` / `ModuleInitializationLevel` / `GDExtension` / `Ref<T>` 等）
-- 查阅本卷出现的关键 API 与概念
-- 后续附录：B：GDScript 快速参考 · C：Godot 与 Unity 对照表 · D：性能优化清单
+- 全书各卷核心结论与分卷篇目索引
+- 学习路径建议与后续进阶方向
+- 核心概念、最佳实践与常见问题速查（随后进入附录 A～D）
 
 ---
 
@@ -1127,13 +1136,13 @@ ABI 兼容三定律:
 
 ---
 
-**上一篇**: [第 71 篇：引擎 C++ 自定义模块开发](/articles/71-custom-modules-cpp.md)
-**下一篇**: [附录 A：术语表](/articles/appendix-a-glossary.md)
+**上一篇**: [第 71 篇：引擎 C++ 自定义模块开发](/articles/71-custom-modules-cpp.md)  
+**下一篇**: [第 68 篇：项目总结](/articles/68-project-summary.md)
 
 ---
 
 *写作时间：2026-08-27*  
-*字数：约 5,200 字（不含代码块）（不含代码块）*  
+*字数：约 5,500 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

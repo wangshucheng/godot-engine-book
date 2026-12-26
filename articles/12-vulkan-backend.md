@@ -3,6 +3,7 @@
 > **摘要**：Godot 4.x 使用 Vulkan 作为主要渲染后端。本文将深入分析 Godot 的 Vulkan 实现、Forward+ 渲染器、Mobile 渲染器。
 >
 > **本章导读**：Vulkan 只是整条栈的最底层。引擎真正对外暴露的图形抽象是 `RenderingDevice`（脚本可用）与 `RenderingDeviceDriver`（C++ 纯虚接口），本章把这两层拆开讲：命令队列与命令池、屏障为什么是自动插入的、uniform set 与资源布局、纹理格式与用法位、显存与堆，以及一次 compute 派发从 SPIR-V 到提交的完整路径。读完本章，你能看懂 `drivers/vulkan/` 的两个类，能判断一个需求该不该下沉到 RD，也能在 Compatibility 与 headless 环境下正确降级。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 11 篇《Godot 渲染架构概述》。
 > **难度**：⭐⭐⭐⭐ 高级
 
@@ -937,14 +938,19 @@ func _ready() -> void:
         push_warning("当前渲染方法不支持 RenderingDevice（Compatibility 渲染器与 headless 模式不可用）")
         return
 
-    # 1) 着色器：.glsl 导入后是 RDShaderFile，取出 SPIR-V
-    var rd_file: RDShaderFile = load("res://shaders/double.glslinc")
-    var spirv: Dictionary = rd_file.get_spirv()
-    var shader: RID = rd.shader_create_from_spirv(_to_stage_data(spirv))
+    # 1) 着色器：导入后的计算着色器 .glsl 是 RDShaderFile，get_spirv() 直接返回 RDShaderSPIRV
+    #    （路径为读者工程内实际着色器路径；用 load() 避免 preload 在文件未就位时解析失败）
+    var rd_file := load("res://shaders/double.glsl") as RDShaderFile
+    if rd_file == null:
+        push_error("找不到计算着色器：res://shaders/double.glsl")
+        return
+    var spirv: RDShaderSPIRV = rd_file.get_spirv()
+    var shader: RID = rd.shader_create_from_spirv(spirv)
 
-    # 2) 资源：存储缓冲 + uniform set
-    var data := PackedFloat32Array([1.0, 2.0, 3.0, 4.0])
-    var buffer: RID = rd.storage_buffer_create(data.size() * 4, data)
+    # 2) 资源：storage_buffer_create 的数据参数是 PackedByteArray，用 to_byte_array() 转换
+    var floats := PackedFloat32Array([1.0, 2.0, 3.0, 4.0])
+    var data: PackedByteArray = floats.to_byte_array()
+    var buffer: RID = rd.storage_buffer_create(data.size(), data)
     rd.set_resource_name(buffer, "DoubleData")
 
     var uniforms: Array[RDUniform] = []
@@ -961,25 +967,16 @@ func _ready() -> void:
     var list := rd.compute_list_begin()
     rd.compute_list_bind_compute_pipeline(list, pipeline)
     rd.compute_list_bind_uniform_set(list, uniform_set, 0)
-    var groups: int = (data.size() + 63) / 64
+    var groups: int = int((floats.size() + 63) / 64)
     rd.compute_list_dispatch(list, groups, 1, 1)
     rd.compute_list_end()
+    rd.submit()
 
     # 4) 释放：RID 不会自动回收
     rd.free_rid(uniform_set)
     rd.free_rid(pipeline)
     rd.free_rid(buffer)
     rd.free_rid(shader)
-
-# 把 RDShaderFile.get_spirv() 的字典转成 shader_create_from_spirv() 需要的数组。
-# ⚠️ 4.3 的类参考里没有把 ShaderStageSPIRVData 暴露成脚本类，
-#    所以这里按"stage + code"的字段结构手写一份；不同 4.x 小版本的字段名可能有差异，
-#    以目标版本源码为准。
-func _to_stage_data(spirv: Dictionary) -> Array:
-    var out: Array = []
-    for stage in spirv.keys():
-        out.append({"stage": stage, "code": spirv[stage]})
-    return out
 ```
 
 > ⚠️ 上面 `_to_stage_data()` 的返回结构必须与目标版本 `shader_create_from_spirv()` 期望的 `Vector[ShaderStageSPIRVData]` 一致 —— 4.7.2 的官方类参考**没有把这个结构体列为脚本类**，所以纯 GDScript 里拿不到它的构造器，这也是 4.x 里 RD 计算着色器最常被卡住的一步。完整可跑的转换写法见**第 42 篇《粒子系统》**的 RD 计算着色器示例。
@@ -1010,7 +1007,7 @@ func _to_stage_data(spirv: Dictionary) -> Array:
 
 - **官方文档**: [渲染器总览（Renderers）](https://docs.godotengine.org/en/stable/tutorials/rendering/renderers.html)
 - **类参考**: [RenderingServer](https://docs.godotengine.org/en/stable/classes/class_renderingserver.html)、[ProjectSettings](https://docs.godotengine.org/en/stable/classes/class_projectsettings.html)
-- **Vulkan 规范**: [Khronos Vulkan Specification](https://www.khronos.org/vulkan/)
+- **Vulkan 规范**: [Khronos Vulkan Specification](https://www.vulkan.org/)
 - **源码位置**: `drivers/vulkan/`、`servers/rendering/rendering_device.h`、`servers/rendering/renderer_rd/`
 
 ---
@@ -1033,7 +1030,7 @@ func _to_stage_data(spirv: Dictionary) -> Array:
 
 ---
 
-**上一篇**: [第 11 篇：Godot 渲染架构概述](/articles/11-godot-rendering-architecture.md)
+**上一篇**: [第 11 篇：Godot 渲染架构概述](/articles/11-godot-rendering-architecture.md)  
 **下一篇**: [第 13 篇：Godot vs Unity 渲染对比](/articles/13-godot-vs-unity-rendering.md)
 
 ---

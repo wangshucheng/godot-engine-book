@@ -183,11 +183,11 @@
 
 ---
 
-*本术语表对应全书版本基线：Godot 4.3（4.x 通用），2026-10 勘误。*
+*本术语表对应全书版本基线：Godot 4.7.2，2026-12 勘误。*
 
 ---
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
-**上一篇**: [第 72 篇：自定义模块 vs GDExtension 选型与实战](/articles/72-modules-vs-gdextension.md)
+**上一篇**: [第 68 篇：项目总结](/articles/68-project-summary.md)  
 **下一篇**: [附录 B：GDScript 快速参考](/articles/appendix-b-gdscript-reference.md)

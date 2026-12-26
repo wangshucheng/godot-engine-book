@@ -1,7 +1,7 @@
 # 第 66 篇：编辑器扩展模板
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
-> **前置知识**: 第 65 章 编辑器自动化  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
+> **前置知识**: 第 65 篇 编辑器自动化  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -311,6 +311,8 @@ func _write_text(path: String, content: String) -> void:
 @tool
 class_name ToolTemplateCreator
 
+extends CoreTemplateCreator
+
 func create_tool_template(template_path: String) -> bool:
     _create_directory(template_path)
     _create_tool_file(template_path)
@@ -395,6 +397,8 @@ func _run():
 # 资源模板创建
 @tool
 class_name ResourceTemplateCreator
+
+extends CoreTemplateCreator
 
 func create_resource_template(template_path: String) -> bool:
     _create_directory(template_path)
@@ -481,6 +485,8 @@ func _parse_property(object, type, name, hint_type, hint_string, usage_flags, wi
 @tool
 class_name WorkflowTemplateCreator
 
+extends CoreTemplateCreator
+
 func create_workflow_template(template_path: String) -> bool:
     _create_directory(template_path)
     _create_workflow_plugin_file(template_path)
@@ -532,6 +538,7 @@ func _cleanup_workflow():
 func _create_workflow_file(path: String) -> void:
     var workflow_code := """
 @tool
+class_name Workflow
 extends Node
 
 var state_machine: StateMachine
@@ -544,9 +551,8 @@ func shutdown():
     if state_machine:
         state_machine.shutdown()
 
-# ⚠️ GDScript 4.x 的内部类必须把 extends 写在 class 名的同一行：
-#    class StateMachine extends RefCounted:
-#    另起一行写 extends 是 3.x 的旧写法，4.x 解析不了。
+# 内部类继承推荐写同一行 class StateMachine extends RefCounted:（紧凑清晰；
+#    4.7 解析器同样支持下一行首行 extends，并非 4.x 禁止换行写法）
 class StateMachine extends RefCounted:
 
     var current_state: String = "idle"
@@ -570,6 +576,8 @@ class StateMachine extends RefCounted:
 # UI模板创建
 @tool
 class_name UITemplateCreator
+
+extends CoreTemplateCreator
 
 func create_ui_template(template_path: String) -> bool:
     _create_directory(template_path)
@@ -621,6 +629,7 @@ func _cleanup_custom_control():
 func _create_custom_control_file(path: String) -> void:
     var custom_control_code := """
 @tool
+class_name CustomControl
 extends Control
 
 func _ready():
@@ -1163,7 +1172,7 @@ func generate_template_report(template_name: String) -> Dictionary:
     return {
         "test_result": test_result,
         "documentation": doc,
-        "generated_at": Time.get_unix_time(),
+        "generated_at": Time.get_unix_time_from_system(),
     }
 ```
 
@@ -1209,7 +1218,7 @@ func generate_template_report(template_name: String) -> Dictionary:
 ## 🔗 延伸阅读
 
 - **官方文档 · 创建和使用插件**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/index.html>
-- **官方文档 · 脚本模板**: <https://docs.godotengine.org/en/stable/tutorials/editor/script_templates.html>
+- **官方文档 · 脚本模板**: <https://docs.godotengine.org/en/stable/tutorials/scripting/creating_script_templates.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_configfile.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_diraccess.html>
 - **源码位置**: `editor/editor_node.cpp`（解析 `plugin.cfg`）
@@ -1230,11 +1239,11 @@ func generate_template_report(template_name: String) -> Dictionary:
 
 ---
 
-**上一篇**: [第 65 篇：编辑器自动化](/articles/65-editor-automation.md)
+**上一篇**: [第 65 篇：编辑器自动化](/articles/65-editor-automation.md)  
 **下一篇**: [第 67 篇：编辑器扩展最佳实践](/articles/67-editor-extension-best-practices.md)
 
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 900 字（不含代码块）（不含代码块）*  
+*字数：约 900 字（不含代码块）*  
 *状态：✅ 完成*

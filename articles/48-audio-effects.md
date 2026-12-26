@@ -1,7 +1,7 @@
 # 第 48 篇：音频效果器
 
 > **本卷定位**: 第五卷 音频系统（6 篇）  
-> **前置知识**: 第 47 章 音频混合器  
+> **前置知识**: 第 47 篇 音频混合器  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -513,6 +513,23 @@ func create_reverb_with_preset(preset: String) -> AudioEffectReverb:
     set_reverb_preset(reverb, preset)
     return reverb
 
+func create_reverb() -> AudioEffectReverb:
+    return AudioEffectReverb.new()
+
+func set_reverb_preset(reverb: AudioEffectReverb, preset: String) -> void:
+    if reverb == null:
+        return
+    match preset:
+        "small_room":
+            reverb.room_size = 0.3
+            reverb.wet = 0.15
+        "large_hall":
+            reverb.room_size = 0.9
+            reverb.wet = 0.3
+        _:  # medium_room 等默认预设
+            reverb.room_size = 0.6
+            reverb.wet = 0.2
+
 func remove_reverb_from_bus(bus_name: String):
     # 从总线移除混响
     var bus_idx = AudioServer.get_bus_index(bus_name)
@@ -670,6 +687,23 @@ func create_compressor_with_preset(preset: String) -> AudioEffectCompressor:
     var compressor = create_compressor()
     set_compressor_preset(compressor, preset)
     return compressor
+
+func create_compressor() -> AudioEffectCompressor:
+    return AudioEffectCompressor.new()
+
+func set_compressor_preset(compressor: AudioEffectCompressor, preset: String) -> void:
+    if compressor == null:
+        return
+    match preset:
+        "light":
+            compressor.threshold = -18.0
+            compressor.ratio = 2.0
+        "heavy":
+            compressor.threshold = -30.0
+            compressor.ratio = 8.0
+        _:  # medium
+            compressor.threshold = -24.0
+            compressor.ratio = 4.0
 
 func remove_compressor_from_bus(bus_name: String):
     # 从总线移除压缩器
@@ -1557,13 +1591,13 @@ func print_stats():
 
 ---
 
-**上一篇**: [第 47 篇：音频混合器](/articles/47-audio-mixer.md)
+**上一篇**: [第 47 篇：音频混合器](/articles/47-audio-mixer.md)  
 **下一篇**: [第 59 篇：3D 音频和动态音频系统](/articles/59-3d-audio-and-dynamic-audio.md)
 
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 600 字（不含代码块）（不含代码块）*  
+*字数：约 600 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

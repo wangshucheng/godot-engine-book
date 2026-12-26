@@ -1,7 +1,7 @@
 # 第 55 篇：GDScript 进阶
 
-> **本卷定位**: 第七卷 脚本系统（5 篇）  
-> **前置知识**: 第 54 章 脚本系统  
+> **本卷定位**: 第七卷 脚本系统（4 篇）  
+> **前置知识**: 第 54 篇 脚本系统  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -76,10 +76,12 @@ func describe(value: Variant) -> String:
 ```gdscript
 # GDScript 异步编程
 class_name GDScriptAsync
+extends Node
 
 # 使用 await 等待信号
 func wait_for_signal(obj: Object, signal_name: String):
-    await obj.get(signal_name)
+    # 动态按名字等待信号要用 Signal(obj, 信号名) 构造 Signal 对象，不是 Object.get()
+    await Signal(obj, signal_name)
     print("Signal received")
 
 # 等待场景树信号
@@ -178,18 +180,14 @@ func get_all_properties(obj: Object) -> Array:
     return properties
 
 # 动态创建类
-func create_dynamic_class(class_name: String, base_class: GDScript):
-    var script = GDScript.new()
-    script.source_code = """
-extends %s
-
-class_name %s
-
-var custom_var: int = 0
-
-func custom_method():
-    print("Custom method called")
-""" % [base_class.resource_path.get_file().replace(".gd", ""), class_name]
+func create_dynamic_class(base_class: String = "RefCounted") -> GDScript:
+    # 运行时用 GDScript.new() 拼源码时不能声明 class_name（引擎会拒绝动态注册全局类名）；
+    # 形参也不能命名为关键字 class_name。
+    var script := GDScript.new()
+    script.source_code = (
+        "extends %s\n\nvar custom_var: int = 0\n\nfunc custom_method() -> void:\n    print(\"Custom method called\")\n"
+        % base_class
+    )
     script.reload()
     return script
 
@@ -310,6 +308,16 @@ class_name FactoryPattern
 
 extends Node
 
+# 三种具体敌人类型
+class BasicEnemy:
+    extends Node
+
+class AdvancedEnemy:
+    extends Node
+
+class BossEnemy:
+    extends Node
+
 # 简单工厂
 static func create_enemy(type: String) -> Node:
     var enemy: Node
@@ -348,13 +356,20 @@ func create_potion() -> Object:
     potion.name = "Potion"
     return potion
 
-# 抽象工厂
-interface ItemFactory:
-    func create_weapon() -> Object
-    func create_armor() -> Object
+# 抽象工厂（GDScript 4.x 没有 interface 关键字，用基类方法约定接口）
+class ItemFactory:
+    extends RefCounted
+
+    func create_weapon() -> Object:
+        push_error("子类必须实现 create_weapon()")
+        return null
+
+    func create_armor() -> Object:
+        push_error("子类必须实现 create_armor()")
+        return null
 
 class BasicItemFactory:
-    extends RefCounted
+    extends ItemFactory
     
     func create_weapon() -> Object:
         var weapon = Node.new()
@@ -367,7 +382,7 @@ class BasicItemFactory:
         return armor
 
 class AdvancedItemFactory:
-    extends RefCounted
+    extends ItemFactory
     
     func create_weapon() -> Object:
         var weapon = Node.new()
@@ -542,7 +557,7 @@ func _initialize_pool():
         parent.add_child(instance)
         pool.append(instance)
 
-func get() -> Node:
+func get_object() -> Node:
     for instance in pool:
         if not instance.is_inside_tree() or not instance.visible:
             instance.visible = true
@@ -556,7 +571,8 @@ func get() -> Node:
     return instance
 
 func return_to_pool(instance: Node):
-    instance.visible = false
+    # visible 属于 CanvasItem / Node3D，不是基类 Node 的属性，用 Object.set 动态设置
+    instance.set("visible", false)
     instance.set_process(false)
 
 func get_available_count() -> int:
@@ -568,7 +584,7 @@ func get_available_count() -> int:
 
 # 使用示例
 # var bullet_pool = ObjectPoolPattern.new(bullet_scene, 50, self)
-# var bullet = bullet_pool.get()
+# var bullet = bullet_pool.get_object()
 # bullet.global_position = player_position
 # bullet.shoot(direction)
 # 子弹完成后：bullet_pool.return_to_pool(bullet)
@@ -589,8 +605,11 @@ extends Node
 # 1. 命名规范
 var snake_case_variable: int  # 变量使用蛇形命名
 const CONSTANT_VALUE: int = 100  # 常量使用大写蛇形
-class_name ClassName  # 类使用帕斯卡命名
+class ClassName:
+    pass  # 类名使用帕斯卡命名（内部类用 class）
+
 func function_name():  # 函数使用蛇形命名
+    pass
 
 # 2. 类型注解
 var typed_var: int = 0
@@ -602,16 +621,16 @@ func small_function():  # 函数应该短小
     pass
 
 func single_responsibility():  # 单一职责
-    do_one_thing()
+    pass  # 函数体只实现一个职责对应的逻辑
 
 func descriptive_name():  # 描述性命名
     pass
 
 # 4. 注释规范
 # 单行注释使用 #
-"""
-多行注释使用三引号
-可以写详细说明
+const MULTILINE_TEXT := """
+多行字符串使用三引号
+可以写多行内容
 """
 
 # 5. 代码组织
@@ -645,6 +664,8 @@ func validate_input(value: int):
 class_name PerformanceBestPractices
 
 extends Node
+
+signal some_signal
 
 # 1. 避免在 _process 中创建对象
 var cached_array: Array = []
@@ -681,19 +702,28 @@ func string_concatenation():
     # var result = "Player " + "John" + " has " + str(100) + " points"
 
 # 4. 信号连接优化
-var is_connected: bool = false
+var _signal_connected: bool = false
+
+func process_item(_item: Variant) -> void:
+    # 示例元素处理函数：按实际业务实现
+    pass
+
+func my_handler() -> void:
+    print("some_signal handled")
 
 func connect_once():
-    if not is_connected:
+    if not _signal_connected:
         some_signal.connect(my_handler)
-        is_connected = true
+        _signal_connected = true
 
 # 5. 节点查找缓存
+#    （同一脚本只能有一个 _process，缓存写法这里单列成函数示意）
 @onready var cached_node: Node = get_node("Path/To/Node")
 
-func _process(delta):
+func _process_cached_node():
     # 好：使用缓存
-    cached_node.do_something()
+    if cached_node and cached_node.has_method("do_something"):
+        cached_node.call("do_something")
     
     # 避免：每帧查找
     # get_node("Path/To/Node").do_something()
@@ -736,6 +766,8 @@ class PlayerHealth:
 signal player_died
 signal player_won
 
+var player_health: int = 100
+
 func check_game_state():
     if player_health <= 0:
         player_died.emit()
@@ -745,7 +777,7 @@ class GameService:
     func do_something():
         pass
 
-class Player:
+class PlayerAgent:
     var service: GameService
     
     func _init(svc: GameService):
@@ -760,6 +792,10 @@ var enemy_stats: Dictionary = {
     "advanced": {"health": 50, "damage": 15},
     "boss": {"health": 500, "damage": 50}
 }
+
+func apply_damage_to_player(amount: int) -> void:
+    player_health = maxi(0, player_health - amount)
+    check_game_state()
 
 func create_enemy(type: String):
     var stats = enemy_stats.get(type, {"health": 10, "damage": 5})
@@ -845,7 +881,7 @@ class_name MemoryTuning
 extends Node
 
 func get_memory_usage() -> int:
-    return Performance.get_memory_usage()
+    return OS.get_static_memory_usage()  # 静态内存占用在 OS.get_static_memory_usage()（Performance 用 get_monitor）
 
 func print_memory_stats():
     var usage = get_memory_usage()
@@ -992,7 +1028,7 @@ func _ready():
     else:
         queue_free()
 
-static def get_instance() -> EventBus:
+static func get_instance() -> EventBus:
     return instance
 ```
 
@@ -1085,13 +1121,13 @@ func has_save() -> bool:
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 700 字（不含代码块）（不含代码块）*  
+*字数：约 700 字（不含代码块）*  
 *状态：✅ 完成*  
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 
-**上一篇**: [第 54 篇：脚本系统](/articles/54-script-system.md)
+**上一篇**: [第 54 篇：脚本系统](/articles/54-script-system.md)  
 **下一篇**: [第 56 篇：资源加载与缓存实战](/articles/56-resource-system.md)
 ---
 

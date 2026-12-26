@@ -2,6 +2,7 @@
 
 > **本章导读**：Godot 有**两套**内存模型，混用它们是泄漏与崩溃的主要来源：节点随父节点释放，资源走引用计数。
 > 本章基于 `core/object/object.h` 与 `core/object/ref_counted.h` 的真实实现，讲清引用计数的工作原理、`Object` 的删除流程与通知顺序、资源缓存与 `path_cache` 的关系，以及怎样定位一次真实的内存泄漏。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：第 3 篇《Godot 场景树架构深度解析》
 > **难度**：进阶。
 
@@ -422,17 +423,20 @@ void SceneTree::_flush_delete_queue() {
 **为什么使用 queue_free()**：
 
 ```gdscript
-# ❌ 危险：立即释放可能导致问题
-func _process(delta):
-    if should_die:
-        free()  # 立即释放
-        # 但 _process() 还在继续执行！崩溃！
+extends Node
 
-# ✅ 安全：延迟释放
-func _process(delta):
+var should_die: bool = false
+
+# ❌ 危险：立即释放后，当前函数剩余语句仍会继续执行
+func die_immediately_bad() -> void:
     if should_die:
-        queue_free()  # 标记释放
-        # 当前帧继续执行，帧结束时真正释放
+        free()
+        print("这行在 free() 之后仍会执行，极易崩溃")
+
+# ✅ 安全：标记延迟释放，当前帧剩余逻辑正常走完
+func die_safely_good() -> void:
+    if should_die:
+        queue_free()
 ```
 
 ### 3.3 节点释放流程
@@ -857,7 +861,7 @@ print(get_tree().get_node_count())
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [内存使用](https://docs.godotengine.org/en/stable/tutorials/performance/using_servers.html)、[优化内存使用](https://docs.godotengine.org/en/stable/tutorials/performance/optimizing_memory_usage.html)
+- **官方文档**: [服务器层资源与内存管理](https://docs.godotengine.org/en/stable/tutorials/performance/using_servers.html)、[通用性能优化指南](https://docs.godotengine.org/en/stable/tutorials/performance/general_optimization.html)
 - **类参考**: [RefCounted](https://docs.godotengine.org/en/stable/classes/class_refcounted.html)、[WeakRef](https://docs.godotengine.org/en/stable/classes/class_weakref.html)、[Resource](https://docs.godotengine.org/en/stable/classes/class_resource.html)
 - **源码位置**: `core/object/ref_counted.h`、`core/object/ref_counted.h`
 
@@ -870,7 +874,7 @@ print(get_tree().get_node_count())
 
 ---
 
-**上一篇**: [第 3 篇：Godot 场景树架构深度解析](/articles/03-scene-tree-architecture.md)
+**上一篇**: [第 3 篇：Godot 场景树架构深度解析](/articles/03-scene-tree-architecture.md)  
 **下一篇**: [第 5 篇：Godot 对象系统深度解析](/articles/05-object-system.md)
 
 ---

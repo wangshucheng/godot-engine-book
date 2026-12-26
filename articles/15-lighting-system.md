@@ -3,6 +3,7 @@
 > **本章导读**：光照是 3D 场景里最贵的部分之一，也是"看起来对不对"最敏感的部分。
 > 本章把 Godot 4.3 的光照拆成四层来讲：实时光源（三种类型 + 全部公共属性）、阴影（PCF 过滤、PSSM 级联、Shadow Atlas）、全局光照（六条互不相同的路线）、以及只在烘焙里出现的编辑器流程。
 > 读完后你能：（1）照着类参考把一盏灯调对；（2）分清"该用烘焙还是实时"的六种 GI 路线；（3）定位阴影瑕疵到底是偏移问题还是级联问题；（4）自己走完一次 Lightmap 烘焙。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 14 篇《场景渲染流程》第 5.5 ~ 5.7 节（阴影 / 体积雾 / SDFGI 在 pass 顺序里的位置）。
 > **难度**：进阶。
 
@@ -124,7 +125,7 @@ torch.light_angular_distance = 1.5
 add_child(torch)
 ```
 
-> `shadow_max_distance` 是 **OmniLight3D / SpotLight3D** 的属性（点光/聚光的衰减距离）；平行光在 4.3 里只有 `directional_shadow_max_distance`、`directional_shadow_split_1/2/3`、`directional_shadow_fade_start`、`directional_shadow_pancake_size`、`directional_shadow_blend_splits` 这几个 `directional_shadow_*` 成员。
+> 4.7.2 里**没有** `shadow_max_distance` 这个成员——点光、聚光、平行光都没有。点光/聚光的阴影范围跟着 `omni_range` / `spot_range` 走；平行光则用 `directional_shadow_max_distance`、`directional_shadow_split_1/2/3`、`directional_shadow_fade_start`、`directional_shadow_pancake_size`、`directional_shadow_blend_splits` 这几个 `directional_shadow_*` 成员。
 
 ### 1.4 平行光的专属参数
 
@@ -927,7 +928,7 @@ func _ready() -> void:
 
 ---
 
-**上一篇**: [第 14 篇：场景渲染流程](/articles/14-scene-rendering-flow.md)
+**上一篇**: [第 14 篇：场景渲染流程](/articles/14-scene-rendering-flow.md)  
 **下一篇**: [第 16 篇：材质系统](/articles/16-material-system.md)
 
 ---

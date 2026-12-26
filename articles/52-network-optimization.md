@@ -1,7 +1,7 @@
 # 第 52 篇：网络优化
 
 > **本卷定位**: 第六卷 网络系统（5 篇）  
-> **前置知识**: 第 51 章 网络同步  
+> **前置知识**: 第 51 篇 网络同步  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
 ---
@@ -141,7 +141,7 @@ func record_rtt(rtt_ms: float):
 func _calculate_bandwidth():
     # 计算带宽：用**真实经过的时间**做分母，不能拿配置值当实际耗时
     var now_ms := Time.get_ticks_msec()
-    var elapsed_seconds := max(0.001, float(now_ms - _last_sample_ms) / 1000.0)
+    var elapsed_seconds := maxf(0.001, float(now_ms - _last_sample_ms) / 1000.0)
     var sent_bps = (current_session.bytes_sent * 8) / elapsed_seconds
     var received_bps = (current_session.bytes_received * 8) / elapsed_seconds
     
@@ -592,6 +592,8 @@ static func _measure_ping(ip: String, port: int) -> float:
 # 预测优化
 class_name PredictionOptimizer
 
+extends Node
+
 var prediction_history: Array = []
 var max_history: int = 20
 
@@ -639,6 +641,8 @@ func get_optimal_prediction_factor() -> float:
 ```gdscript
 # 插值优化
 class_name InterpolationOptimizer
+
+extends Node
 
 @export var default_buffer_time_ms: int = 100
 @export var min_buffer_time_ms: int = 50
@@ -855,7 +859,7 @@ func _update_interest_levels():
             var interest = _calculate_interest(object, camera_pos, camera_dir)
             interested_objects[object] = interest
 
-func _calculate_interest(object: Node, camera_pos: Vector3, camera_dir: Vector3) -> float:
+func _calculate_interest(object: Node3D, camera_pos: Vector3, camera_dir: Vector3) -> float:
     # 计算兴趣等级（0-1）
     var object_pos = object.global_transform.origin
     var to_object = object_pos - camera_pos
@@ -1087,18 +1091,17 @@ peer.create_server(9999)
 # create_server() 之后、连接建立之前，用 host 设置 DTLS。
 # 注意：4.3 的 TLSOptions 只有 client() / client_unsafe() / server(key, certificate)，
 # 没有 server_unsafe()——服务端必须提供自己的私钥与证书链。
-var key := load("res://certs/server.key")          # CryptoKey
-var cert := load("res://certs/server.crt")         # X509Certificate
+var key := load("res://certs/server.key") as CryptoKey
+var cert := load("res://certs/server.crt") as X509Certificate
 var tls_options := TLSOptions.server(key, cert)
-# ENetMultiplayerPeer 上取底层连接用 get_peer()（返回 ENetConnection），
-# 没有 get_host() 方法。
-var err := peer.get_peer().dtls_server_setup(tls_options)
+# ENetMultiplayerPeer 的 get_host()（或 host 属性）返回底层 ENetConnection
+var err := peer.get_host().dtls_server_setup(tls_options)
 if err != OK:
     push_error("DTLS 设置失败：%d" % err)
 multiplayer.multiplayer_peer = peer
 ```
 
-客户端侧对应 `peer.get_peer().dtls_client_setup(hostname, client_options)`。
+客户端侧对应 `peer.get_host().dtls_client_setup("example.com", TLSOptions.client())`（`dtls_client_setup` 同样挂在 `ENetConnection` 上，第一个参数是用于证书校验的域名）。
 
 **前提与限制**：
 
@@ -1151,7 +1154,7 @@ multiplayer.multiplayer_peer = peer
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [Godot Network Optimization](https://docs.godotengine.org/en/stable/tutorials/networking/optimization.html)
+- **官方文档**: [Godot 官方网络文档索引](https://docs.godotengine.org/en/stable/tutorials/networking/index.html)
 - **Gaffer On Games**: 网络优化系列文章
 - **Valve Source Networking**: Source 引擎优化实践
 
@@ -1169,13 +1172,13 @@ multiplayer.multiplayer_peer = peer
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,700 字（不含代码块）（不含代码块）*  
+*字数：约 1,700 字（不含代码块）*  
 *状态：✅ 完成*  
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 
-**上一篇**: [第 51 篇：网络同步](/articles/51-network-synchronization.md)
+**上一篇**: [第 51 篇：网络同步](/articles/51-network-synchronization.md)  
 **下一篇**: [第 54 篇：脚本系统](/articles/54-script-system.md)
 ---
 

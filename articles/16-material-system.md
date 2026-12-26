@@ -3,6 +3,7 @@
 > **本章导读**：材质是"着色器 + 一堆参数"的封装，Godot 把这两样东西分别放在 `Shader`（代码）和 `Material`（参数）两个资源里，再由 `ShaderMaterial` 把它们缝起来。
 > 本章把这条链从**文本**一路追到**GPU 管线**：着色器语言前端 → 变体展开 → SPIR-V → 管线缓存 → uniform set，同时把 `StandardMaterial3D` 的全部参数组、PBR 的真实计算流程、材质共享的语义讲透。
 > 读完后你能：（1）照着类参考把一个 PBR 材质调对；（2）说清"换材质为什么会卡一下"；（3）自己写出一个能被引擎正确编译的 `ShaderMaterial`；（4）知道 uniform 有哪几层、该往哪一层放。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 15 篇《光照系统》（光照模型的输入）、第 17 篇《GDShader 语言》（着色器语法本身）。
 > **难度**：进阶。
 
@@ -1087,7 +1088,7 @@ print(RenderingServer.instance_geometry_get_shader_parameter_list(mi.get_instanc
 
 ---
 
-**上一篇**: [第 15 篇：光照系统](/articles/15-lighting-system.md)
+**上一篇**: [第 15 篇：光照系统](/articles/15-lighting-system.md)  
 **下一篇**: [第 17 篇：GDShader 语言](/articles/17-gdshader-language.md)
 
 ---

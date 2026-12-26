@@ -1,7 +1,7 @@
 # 第 67 篇：编辑器扩展最佳实践
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
-> **前置知识**: 第 66 章 编辑器扩展模板  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
+> **前置知识**: 第 66 篇 编辑器扩展模板  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -38,6 +38,7 @@
 # 命名规范
 @tool
 class_name NamingConventions
+extends Node
 
 # 插件命名
 # - 使用帕斯卡命名法 (PascalCase)
@@ -81,7 +82,7 @@ class CustomEditorDock extends Control:
 class ResourceProcessor extends RefCounted:
     pass
 
-class SceneValidator extends RefCounted:
+class NamingExampleValidator extends RefCounted:
     pass
 
 # 信号命名
@@ -225,7 +226,7 @@ func _validate_path(path: String) -> bool:
     return true
 
 func _format_timestamp() -> String:
-    return Time.get_datetime_string_from_unix(Time.get_unix_time())
+    return Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system()), true)
 ```
 
 ---
@@ -332,6 +333,10 @@ func expensive_calculation(input: Variant) -> Variant:
     if not calculation_cache.has(input):
         calculation_cache[input] = _do_expensive_calculation(input)
     return calculation_cache[input]
+
+func _do_expensive_calculation(input: Variant) -> Variant:
+    # 示例计算：用 SHA-256 摘要代替实际重计算，按业务替换
+    return str(input).sha256_text()
 
 func clear_calculation_cache() -> void:
     calculation_cache.clear()
@@ -479,7 +484,7 @@ func _clear_status(delay: float) -> void:
 # 3. 使用确认对话框
 func dangerous_action() -> void:
     var dialog := ConfirmationDialog.new()
-    dialog.title_text = "Confirm Action"
+    dialog.title = "Confirm Action"  # Window.title
     dialog.dialog_text = "Are you sure you want to perform this action?"
     dialog.confirmed.connect(_on_action_confirmed)
     add_child(dialog)
@@ -517,7 +522,9 @@ func custom_notification(message: String, title: String = "Notification") -> voi
     var dialog := PopupPanel.new()
     # ⚠️ PopupPanel 没有 title_text（那是 Window 的属性）
     dialog.title = title
-    dialog.modal = true
+    # Godot 4 没有 modal 属性，独占并拦截父窗口输入用 exclusive（需配合 transient）
+    dialog.transient = true
+    dialog.exclusive = true
 
     var vbox := VBoxContainer.new()
     dialog.add_child(vbox)
@@ -609,6 +616,9 @@ func _process(_delta: float) -> void:
     if Input.is_action_just_pressed("my_plugin_action") and _is_action_enabled():
         _on_action()
 
+func _on_action() -> void:
+    print("Custom plugin action triggered")
+
 func _is_action_enabled() -> bool:
     # EditorInterface 在 4.2+ 是全局单例
     return EditorInterface.get_edited_scene_root() != null
@@ -632,6 +642,14 @@ class_name ErrorHandling
 extends RefCounted
 
 # 1. 用错误码 + push_error 报告失败
+func _dangerous_operation() -> Error:
+    # 示例：模拟可能失败的原生操作返回 Error 枚举
+    return OK
+
+func _do_operation() -> Variant:
+    # 示例：成功返回数据，失败返回 null
+    return "operation_result"
+
 func safe_operation() -> Error:
     var error := _dangerous_operation()
     if error != OK:
@@ -651,7 +669,7 @@ func validate_input(value: int) -> void:
     assert(value <= 100, "Value must be <= 100")
 
 # 4. 使用自定义错误类型
-#    ⚠️ 内部类的 extends 必须写在同一行
+#    内部类的 extends 可写同一行或下一行缩进，这里用同一行写法
 class CustomError extends RefCounted:
 
     var message: String
@@ -664,7 +682,7 @@ class CustomError extends RefCounted:
 # 5. 错误日志
 func log_error(error: Variant, context: String = "") -> void:
     var error_log := {
-        "timestamp": Time.get_datetime_string_from_unix(Time.get_unix_time()),
+        "timestamp": Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system()), true),
         "error": error,
         "context": context,
         "stack_trace": get_stack(),
@@ -797,7 +815,7 @@ func _restore_state(state: Variant) -> void:
 func report_error(error: Variant, recoverable: bool = true) -> void:
     var error_report := {
         "error": error,
-        "timestamp": Time.get_unix_time(),
+        "timestamp": Time.get_unix_time_from_system(),
         "recoverable": recoverable,
         "user_action": "Please try again or contact support",
     }
@@ -1028,7 +1046,7 @@ extends EditorPlugin
 
 # 信号
 signal plugin_initialized
-signal error_occurred
+signal error_occurred(message: String)
 
 # 导出属性
 @export var debug_mode: bool = false
@@ -1409,7 +1427,10 @@ func _load_editor_settings() -> void:
     # ⚠️ EditorSettings.new() 造出来的是与编辑器无关的普通实例，
     #    写进去不会落盘，编辑器也读不到。
     var settings := EditorInterface.get_editor_settings()
-    var theme := settings.get_setting(NS + "theme", "Default")
+    # EditorSettings.get_setting() 只收 1 个参数（与 ProjectSettings.get_setting 带默认值不同）：
+    var theme := "Default"
+    if settings.has_setting(NS + "theme"):
+        theme = str(settings.get_setting(NS + "theme"))
     print("上次使用的面板主题：", theme)
 
 func _save_editor_settings() -> void:
@@ -1483,7 +1504,7 @@ func _save_user_data(data: Dictionary) -> void:
 ## 🔗 延伸阅读
 
 - **官方文档 · 工具模式**: <https://docs.godotengine.org/en/stable/tutorials/plugins/running_code_in_the_editor.html>
-- **官方文档 · 编辑器脚本**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/scripting_the_editor.html>
+- **官方文档 · 在编辑器中运行代码（EditorScript）**: <https://docs.godotengine.org/en/stable/tutorials/plugins/running_code_in_the_editor.html>
 - **官方文档 · 插件总览**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/index.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorplugin.html>（`get_undo_redo()`）
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorundoredomanager.html>
@@ -1495,11 +1516,12 @@ func _save_user_data(data: Dictionary) -> void:
 
 ## 📋 下一章预告
 
-**第 68 篇：项目总结**
+**第 69 篇：GDExtension 架构与入门**
 
-- 全书分卷回顾
-- 学习路径建议
-- 常见问题速查
+- GDExtension 架构与 C API 函数表桥接
+- 开发环境搭建与第一个可加载扩展
+- godot-cpp 类注册、属性与信号绑定
+- compatibility_minimum 与兼容性配置
 
 ---
 
@@ -1507,11 +1529,11 @@ func _save_user_data(data: Dictionary) -> void:
 
 ---
 
-**上一篇**: [第 66 篇：编辑器扩展模板](/articles/66-editor-extension-templates.md)
-**下一篇**: [第 68 篇：项目总结](/articles/68-project-summary.md)
+**上一篇**: [第 66 篇：编辑器扩展模板](/articles/66-editor-extension-templates.md)  
+**下一篇**: [第 69 篇：GDExtension 架构与入门](/articles/69-gdextension-basics.md)
 
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,900 字（不含代码块）（不含代码块）*  
+*字数：约 1,900 字（不含代码块）*  
 *状态：✅ 完成*

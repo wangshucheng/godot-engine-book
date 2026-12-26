@@ -1,7 +1,7 @@
 # 第 44 篇：骨骼动画
 
 > **本卷定位**: 第四卷 动画系统（8 篇）  
-> **前置知识**: 第 43 章 动画状态机  
+> **前置知识**: 第 43 篇 动画状态机  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
 ---
@@ -669,7 +669,7 @@ func _is_keep_bone(bone_name: String) -> bool:
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 43 篇：动画状态机](/articles/43-animation-state-machine.md)
+**上一篇**: [第 43 篇：动画状态机](/articles/43-animation-state-machine.md)  
 **下一篇**: [第 42 篇：动画性能优化](/articles/42-particle-system.md)
 
 ---
@@ -679,5 +679,5 @@ func _is_keep_bone(bone_name: String) -> bool:
 ---
 
 *写作时间：2026-03-21*  
-*字数：约 2,600 字（不含代码块）（不含代码块）*  
+*字数：约 2,700 字（不含代码块）*  
 *状态：✅ 完成*

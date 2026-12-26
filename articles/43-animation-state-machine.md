@@ -1,7 +1,7 @@
 # 第 43 篇：动画状态机
 
 > **本卷定位**: 第四卷 动画系统（8 篇）  
-> **前置知识**: 第 42 章 粒子系统  
+> **前置知识**: 第 41 篇 动画曲线  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -588,14 +588,28 @@ func _process(_delta):
 
 ### 9.1 可视化调试
 
+Godot 4 未提供内置的三维文字调试绘制接口；要在 3D 场景里把当前状态直接画在角色头顶，使用引擎原生 `Label3D` 节点，同时用全局函数 `print_debug` 输出到调试控制台：
+
 ```gdscript
-# 在调试面板查看当前状态
+# 将状态机所在节点的 AnimationTree 与场景中的 Label3D 拖到对应导出属性
+@export var animation_tree: AnimationTree
+@export var state_label: Label3D
+
+var _last_state: StringName = &""
+
 func _process(_delta):
-    if Engine.is_editor_hint():
+    if animation_tree == null:
         return
-    
-    var current = _playback.get_current_node()
-    DebugDraw.text_3d(str(current), global_position + Vector3.UP * 2.0)
+    var playback: AnimationNodeStateMachinePlayback = animation_tree.get("parameters/playback")
+    if playback == null:
+        return
+    var current: StringName = playback.get_current_node()
+    if current != _last_state:
+        _last_state = current
+        if state_label != null:
+            state_label.text = str(current)
+            state_label.position = Vector3(0.0, 2.0, 0.0)
+        print_debug("当前状态: ", current)
 ```
 
 ### 9.2 常见问题
@@ -653,7 +667,7 @@ func _process(_delta):
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 41 篇：动画曲线](/articles/41-animation-curves.md)
+**上一篇**: [第 41 篇：动画曲线](/articles/41-animation-curves.md)  
 **下一篇**: [第 44 篇：骨骼动画](/articles/44-skeletal-animation.md)
 
 ---

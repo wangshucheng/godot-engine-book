@@ -1,7 +1,7 @@
 # 第 62 篇：音频分析和语音系统
 
 > **本卷定位**: 第五卷 音频系统（6 篇）  
-> **前置知识**: 第 59 章 3D 音频和动态音频  
+> **前置知识**: 第 59 篇 3D 音频和动态音频  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -230,16 +230,13 @@ func _draw_waveform():
         var x = float(i) / sample_count * size.x
         var y = size.y / 2.0 + (audio_buffer[i] * size.y / 2.0)
         
-        if i == 0:
-            points.append(Vector2(x, y))
-        else:
-            points.append(Vector2(x, y))
+        points.append(Vector2(x, y))
     
     draw_polyline(points, line_color, 2.0)
 
 func update_buffer(samples: PackedFloat32Array) -> void:
     audio_buffer = samples
-    update()
+    queue_redraw()  # Godot 4 用 queue_redraw()，update() 是 3.x 已移除的旧名
 ```
 
 ---
@@ -637,11 +634,11 @@ func stop_and_save(path: String = "user://recording.wav") -> String:
 
 ---
 
-**上一篇**: [第 59 篇：3D 音频和动态音频系统](/articles/59-3d-audio-and-dynamic-audio.md)
+**上一篇**: [第 59 篇：3D 音频和动态音频系统](/articles/59-3d-audio-and-dynamic-audio.md)  
 **下一篇**: [第 49 篇：网络系统](/articles/49-network-system.md)
 
 ---
 
 *写作时间：2026-03-21*  
-*字数：约 900 字（不含代码块）（不含代码块）*  
+*字数：约 1,000 字（不含代码块）*  
 *状态：✅ 完成*

@@ -6,6 +6,7 @@
 > 最关键的一节在第七章：**Godot 4 没有 2D 合批器**——这不是"性能不够好"，而是 Godot 3 的 batcher 已经被移除，源码里连 "batch" 这个词都没有。
 > 读完你应该能自己判断"我这个 2D 场景到底慢在哪一环"，而不是盲目套用 3.x 时代的经验。
 
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 17 篇《GDShader 语言》
 > **难度**：进阶
 
@@ -904,7 +905,7 @@ func _report_2d() -> void:
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [2D 精灵动画](https://docs.godotengine.org/en/stable/tutorials/2d/2d_sprite_animation.html)、[使用 TileMap](https://docs.godotengine.org/en/stable/tutorials/2d/using_tilemaps.html)、[CanvasItem 教程](https://docs.godotengine.org/en/stable/tutorials/2d/canvas_item.html)
+- **官方文档**: [2D 精灵动画](https://docs.godotengine.org/en/stable/tutorials/2d/2d_sprite_animation.html)、[使用 TileMap](https://docs.godotengine.org/en/stable/tutorials/2d/using_tilemaps.html)、[2D 自定义绘制（CanvasItem 绘制）](https://docs.godotengine.org/en/stable/tutorials/2d/custom_drawing_in_2d.html)
 - **类参考**: [CanvasItem](https://docs.godotengine.org/en/stable/classes/class_canvasitem.html)、[CanvasItemMaterial](https://docs.godotengine.org/en/stable/classes/class_canvasitemmaterial.html)、[CanvasTexture](https://docs.godotengine.org/en/stable/classes/class_canvastexture.html)、[MultiMeshInstance2D](https://docs.godotengine.org/en/stable/classes/class_multimeshinstance2d.html)、[Light2D](https://docs.godotengine.org/en/stable/classes/class_light2d.html)
 - **源码位置**: `servers/rendering/renderer_canvas_cull.cpp`、`servers/rendering/renderer_canvas_cull.h`、`servers/rendering/renderer_canvas_render.h`、`servers/rendering/renderer_rd/renderer_canvas_render_rd.cpp`、`scene/main/canvas_item.cpp`、`scene/resources/canvas_item_material.cpp`
 
@@ -928,7 +929,7 @@ func _report_2d() -> void:
 
 ---
 
-**上一篇**: [第 17 篇：GDShader 语言](/articles/17-gdshader-language.md)
+**上一篇**: [第 17 篇：GDShader 语言](/articles/17-gdshader-language.md)  
 **下一篇**: [第 19 篇：后处理效果](/articles/19-post-processing-effects.md)
 
 ---

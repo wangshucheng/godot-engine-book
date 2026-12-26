@@ -1,7 +1,7 @@
 # 第 24 篇：刚体物理
 
-> **本卷定位**: 第三卷 物理系统（10 篇）  
-> **前置知识**: 第 23 章 Godot 物理架构概述  
+> **本卷定位**: 第三卷 物理系统（14 篇）  
+> **前置知识**: 第 23 篇 Godot 物理架构概述  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -151,6 +151,8 @@ func apply_impulses(body: RigidBody3D):
 
 ### 2.4 实用力场
 
+以下两个类分别保存为 `gravity_field.gd` 与 `wind_zone.gd`（每个 `.gd` 文件只能有一个顶层 `class_name`）：
+
 ```gdscript
 # 重力场
 class_name GravityField
@@ -176,7 +178,11 @@ func _on_body_exited(body):
     if body is RigidBody3D:
         # 移除力（需要自己跟踪）
         pass
+```
 
+保存为 `wind_zone.gd`：
+
+```gdscript
 # 风力场
 class_name WindZone
 
@@ -1024,7 +1030,7 @@ _integrate_forces 性能提示:
 
 ---
 
-**上一篇**: [第 23 篇：Godot 物理架构概述](/articles/23-godot-physics-architecture.md)
+**上一篇**: [第 23 篇：Godot 物理架构概述](/articles/23-godot-physics-architecture.md)  
 **下一篇**: [第 25 篇：碰撞检测](/articles/25-collision-detection.md)
 
 ---
@@ -1042,7 +1048,7 @@ _integrate_forces 性能提示:
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,300 字（不含代码块）（不含代码块）*  
+*字数：约 1,300 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

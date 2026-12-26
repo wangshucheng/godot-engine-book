@@ -108,23 +108,34 @@ func load_resource_sync(path: String):
     return resource
 
 # 异步加载
-func load_resource_async(path: String, callback: Callable):
-    var loader = ResourceLoader.load_threaded_request(path)
-    await check_load_progress(loader)
-    callback.call(loader)
+func load_resource_async(path: String, callback: Callable) -> void:
+    # load_threaded_request 返回 Error 错误码而不是加载器对象；本函数含 await，是协程
+    var err := ResourceLoader.load_threaded_request(path)
+    if err != OK:
+        push_error("线程加载请求失败：%s（错误码 %d）" % [path, err])
+        callback.call(null)
+        return
 
-func check_load_progress(loader: ResourceLoader) -> float:
-    var progress = []
-    var status = ResourceLoader.load_threaded_get_status(path, progress)
-    
-    match status:
-        ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-            await get_tree().create_timer(0.1).timeout
-            return check_load_progress(loader)
-        ResourceLoader.THREAD_LOAD_LOADED:
-            return 1.0
-        _:
-            return 0.0
+    while check_load_progress(path) < 1.0:
+        var status := ResourceLoader.load_threaded_get_status(path)
+        if status != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+            break
+        await get_tree().process_frame
+
+    if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+        callback.call(ResourceLoader.load_threaded_get(path))
+    else:
+        callback.call(null)
+
+func check_load_progress(path: String) -> float:
+    # 同步查询进度（不含 await，普通函数；load_threaded_get_status 的 progress 参数有默认值 []）
+    var progress: Array = []
+    var status := ResourceLoader.load_threaded_get_status(path, progress)
+    if status == ResourceLoader.THREAD_LOAD_LOADED:
+        return 1.0
+    if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS and progress.size() > 0:
+        return clampf(float(progress[0]), 0.0, 0.999)
+    return 0.0
 
 # 批量加载
 func load_resources_batch(paths: Array) -> Array:
@@ -586,19 +597,13 @@ class_name ResourceLoadOptimization
 extends Node
 
 # 分帧加载
-func load_resources_frame_by_frame(paths: Array, callback: Callable):
-    var index = 0
-    
-    func load_next():
-        if index < paths.size():
-            load(paths[index])
-            index += 1
-            await get_tree().process_frame
-            load_next.call_deferred()
-        else:
-            callback.call()
-    
-    load_next.call_deferred()
+func load_resources_frame_by_frame(paths: Array, callback: Callable) -> void:
+    # GDScript 4 不允许函数内定义带名字的嵌套 func（只能定义匿名 lambda）；
+    # 用带 await 的普通循环分帧加载最直观。
+    for p in paths:
+        load(str(p))
+        await get_tree().process_frame
+    callback.call()
 
 # 优先级加载
 func load_by_priority(priority_queue: Array):
@@ -658,6 +663,7 @@ class_name ResourcePerformanceMonitor
 extends Node
 
 var load_times: Dictionary = {}
+var _durations: Dictionary = {}
 
 func start_load_timer(path: String):
     load_times[path] = Time.get_ticks_msec()
@@ -665,6 +671,7 @@ func start_load_timer(path: String):
 func end_load_timer(path: String) -> float:
     if load_times.has(path):
         var elapsed = Time.get_ticks_msec() - load_times[path]
+        _durations[path] = float(elapsed)
         load_times.erase(path)
         return elapsed
     return 0.0
@@ -673,8 +680,13 @@ func log_load_time(path: String, time_ms: float):
     print("Loaded ", path, " in ", time_ms, " ms")
 
 func get_average_load_time() -> float:
-    # 获取平均加载时间
-    pass
+    # 获取已完成加载的平均耗时（毫秒）
+    if _durations.is_empty():
+        return 0.0
+    var total := 0.0
+    for k in _durations:
+        total += float(_durations[k])
+    return total / float(_durations.size())
 ```
 
 ---
@@ -707,9 +719,13 @@ func _ready():
 func load_game_resource(path: String):
     return resource_manager.load_resource(path)
 
-func preload_game_resources(paths: Array):
-    preloader.preload_paths = paths
-    preloader.preload_all()
+func preload_game_resources(paths: Array) -> void:
+    # ResourcePreloader 按「名称 -> Resource」成对保存：add_resource(name, resource)，没有 preload_paths/preload_all()
+    for path in paths:
+        var p_str := String(path)
+        var res := load(p_str)
+        if res:
+            preloader.add_resource(StringName(p_str), res)
 
 func get_cached_resource(path: String):
     return cache.get_cached(path)
@@ -835,7 +851,7 @@ func get_stats() -> Dictionary:
 
 - **官方文档**: [Godot Resources](https://docs.godotengine.org/en/stable/tutorials/scripting/resources.html)
 - **源码位置**: `core/io/`
-- **技术博客**: [Godot Resource System Guide](https://godotengine.org/article/resource-system-guide/)
+- **官方文档**: [Resource 资源官方教程](https://docs.godotengine.org/en/stable/tutorials/scripting/resources.html)
 
 ---
 
@@ -851,14 +867,14 @@ func get_stats() -> Dictionary:
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,100 字（不含代码块）（不含代码块）（不含代码块）*  
+*字数：约 1,100 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
-**上一篇**: [第 55 篇：GDScript 进阶](/articles/55-gdscript-advanced.md)
+**上一篇**: [第 55 篇：GDScript 进阶](/articles/55-gdscript-advanced.md)  
 **下一篇**: [第 60 篇：C# 集成和脚本性能优化](/articles/60-csharp-and-script-optimization.md)
 
 ---

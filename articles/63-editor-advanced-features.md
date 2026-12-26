@@ -1,7 +1,7 @@
 # 第 63 篇：编辑器高级功能
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
-> **前置知识**: 第 61 章 高级编辑器扩展  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
+> **前置知识**: 第 61 篇 高级编辑器扩展  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -128,6 +128,8 @@ func report_selection() -> void:
 class_name DebugConsole
 extends PanelContainer
 
+signal command_submitted(command: String)
+
 var history: Array = []
 var history_index: int = 0
 
@@ -166,7 +168,7 @@ func _on_input_submitted(text: String) -> void:
     history.append(command)
     history_index = history.size()
     _print_line("> " + command)
-    _run_command(command)
+    command_submitted.emit(command)
 
 func _print_line(text: String) -> void:
     # TextEdit 没有 append_text()（那是 RichTextLabel 的方法）；
@@ -193,6 +195,7 @@ func _exit_tree() -> void:
 
 func _setup_dock() -> void:
     _dock = DebugConsole.new()
+    _dock.command_submitted.connect(_run_command)
     _dock.name = "AdvancedDebugDock"
     # 底部面板不是 Dock 槽位：4.3 的 DockSlot 枚举只有 8 个槽位 + DOCK_SLOT_MAX，
     # 没有 DOCK_SLOT_BOTTOM_DRAG 这种值。
@@ -345,9 +348,9 @@ func set_extension_enabled(plugin_dir_name: String, enabled: bool) -> void:
     # 官方 API：4.2+ 推荐用它而不是直接改 editor_plugins/enabled
     EditorInterface.set_plugin_enabled(plugin_dir_name, enabled)
 
-func get_plugin_version(plugin_dir_name: String) -> String:
-    # 版本号从 plugin.cfg 读（EditorPlugin 上只有 get_plugin_version()，
-    # 它读的也是 plugin.cfg 的 version 字段）
+func get_extension_version(plugin_dir_name: String) -> String:
+    # 版本号从 plugin.cfg 读（原生 EditorPlugin.get_plugin_version() 不收参数、只读本插件，
+    # 所以自定义按目录查询的方法改名为 get_extension_version，避免原生方法签名冲突）
     var cfg := ConfigFile.new()
     if cfg.load("res://addons/%s/plugin.cfg" % plugin_dir_name) != OK:
         return "0.0.0"
@@ -415,7 +418,7 @@ func get_plugin_version(plugin_dir_name: String) -> String:
 
 ## 🔗 延伸阅读
 
-- **官方文档 · EditorScript**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/scripting_the_editor.html>
+- **官方文档 · 在编辑器中运行代码（EditorScript）**: <https://docs.godotengine.org/en/stable/tutorials/plugins/running_code_in_the_editor.html>
 - **官方文档 · 插件总览**: <https://docs.godotengine.org/en/stable/tutorials/plugins/editor/index.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorscript.html>
 - **类参考**: <https://docs.godotengine.org/en/stable/classes/class_editorplugin.html>
@@ -438,11 +441,11 @@ func get_plugin_version(plugin_dir_name: String) -> String:
 
 ---
 
-**上一篇**: [第 61 篇：高级编辑器扩展](/articles/61-advanced-editor-extensions.md)
+**上一篇**: [第 61 篇：高级编辑器扩展](/articles/61-advanced-editor-extensions.md)  
 **下一篇**: [第 64 篇：编辑器性能调优](/articles/64-editor-performance-tuning.md)
 
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,300 字（不含代码块）（不含代码块）*  
+*字数：约 1,400 字（不含代码块）*  
 *状态：✅ 完成*

@@ -1,6 +1,6 @@
 # 第 23 篇：Godot 物理架构概述
 
-> **本卷定位**: 第三卷 物理系统（10 篇）  
+> **本卷定位**: 第三卷 物理系统（14 篇）  
 > **前置知识**: 第一卷 引擎核心架构  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
@@ -770,6 +770,7 @@ func _physics_process(delta):
 ```gdscript
 # 物理预算：按引擎实测的物理帧耗时决定是否降级
 class_name PhysicsBudget
+extends Node
 
 var max_physics_time_ms: float = 8.0  # 每帧最多 8ms 用于物理
 var idle_physics_ticks: int = 60      # 降级前的物理频率
@@ -825,7 +826,7 @@ func adjust_physics_quality(elapsed_ms: float) -> void:
 - **物理服务器**: [PhysicsServer3D](https://docs.godotengine.org/en/stable/classes/class_physicsserver3d.html)
 - **刚体参考**: [RigidBody3D](https://docs.godotengine.org/en/stable/classes/class_rigidbody3d.html)
 - **源码位置**: `servers/physics_3d/`（服务器接口层）, `modules/godot_physics_3d/`（实现）
-- **技术博客**: [Godot 4.0 Physics Deep Dive](https://godotengine.org/article/godot-4-0-physics-deep-dive/)
+- **官方博客**: [Physics progress report #1](https://godotengine.org/article/physics-progress-report-1/)
 
 ---
 
@@ -833,7 +834,7 @@ func adjust_physics_quality(elapsed_ms: float) -> void:
 
 ---
 
-**上一篇**: [第 22 篇：渲染调试工具](/articles/22-rendering-debug-tools.md)
+**上一篇**: [第 22 篇：渲染调试工具](/articles/22-rendering-debug-tools.md)  
 **下一篇**: [第 24 篇：刚体物理](/articles/24-rigid-body-physics.md)
 
 ---
@@ -851,7 +852,7 @@ func adjust_physics_quality(elapsed_ms: float) -> void:
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,900 字（不含代码块）（不含代码块）*  
+*字数：约 1,900 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

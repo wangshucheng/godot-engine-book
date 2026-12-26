@@ -222,11 +222,11 @@ func set_volume(volume: float):
 func set_pitch(pitch: float):
     pitch_scale = pitch
 
-func set_attenuation_model(model: int):
+func apply_attenuation_model(model: int):
     # 衰减模型是枚举，见 §5.2
     attenuation_model = model
 
-func set_max_distance(distance: float):
+func apply_max_distance(distance: float):
     max_distance = distance
 ```
 
@@ -342,7 +342,7 @@ func initialize_audio_buses():
     for bus_name in bus_names:
         if audio_server.get_bus_index(bus_name) == -1:
             audio_server.add_bus()
-            var idx := audio_server.bus_count - 1
+            var idx: int = audio_server.bus_count - 1
             audio_server.set_bus_name(idx, bus_name)
 
 func set_bus_volume(bus_name: String, volume: float):
@@ -425,7 +425,6 @@ func initialize_audio_buses():
         idx += 1
 
 func update_bus_settings():
-func update_bus_settings():
     # 更新总线设置
     var audio_server = AudioServer
     var idx = 0
@@ -441,6 +440,19 @@ func update_bus_settings():
             audio_server.set_bus_mute(bus_idx, mute)
         
         idx += 1
+
+func set_bus_volume(bus_name: String, volume: float) -> void:
+    # 同步本地设置表与实际总线音量（AudioServer 线性音量 0~1 转 dB）
+    bus_settings[bus_name]["volume"] = volume
+    var bus_idx := AudioServer.get_bus_index(bus_name)
+    if bus_idx != -1:
+        AudioServer.set_bus_volume_db(bus_idx, linear_to_db(volume))
+
+func set_bus_mute(bus_name: String, mute: bool) -> void:
+    bus_settings[bus_name]["mute"] = mute
+    var bus_idx := AudioServer.get_bus_index(bus_name)
+    if bus_idx != -1:
+        AudioServer.set_bus_mute(bus_idx, mute)
 
 func set_master_volume(volume: float):
     # 设置主音量
@@ -590,7 +602,7 @@ extends AudioEffectReverb
 
 @export var preset_name: String = "default"
 
-func _ready():
+func _init():
     # 演示如何修改引擎原生属性
     room_size = 0.8
     damping = 0.5
@@ -605,11 +617,11 @@ func update_parameters():
     wet = clamp(wet, 0.0, 1.0)
     dry = clamp(dry, 0.0, 1.0)
 
-func set_room_size(size: float):
+func apply_room_size(size: float):
     # 设置房间大小（0~1）
     room_size = clamp(size, 0.0, 1.0)
 
-func set_damping(damp: float):
+func apply_damping(damp: float):
     # 设置阻尼（0~1）—— 引擎属性名是 damping，没有 dampening
     damping = clamp(damp, 0.0, 1.0)
 
@@ -641,7 +653,7 @@ extends AudioEffectEQ10
 @export var mid_gain: float = 1.0
 @export var high_gain: float = 1.0
 
-func _ready():
+func _init():
     # 设置均衡器参数
     update_parameters()
 
@@ -700,7 +712,7 @@ extends AudioEffectCompressor
 
 @export var preset_name: String = "default"
 
-func _ready():
+func _init():
     # 设置压缩器参数
     update_parameters()
 
@@ -1229,13 +1241,13 @@ func update(dt):
 
 ---
 
-**上一篇**: [第 42 篇：动画性能优化](/articles/42-particle-system.md)
+**上一篇**: [第 42 篇：动画性能优化](/articles/42-particle-system.md)  
 **下一篇**: [第 46 篇：音频播放器](/articles/46-audio-player.md)
 
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 600 字（不含代码块）（不含代码块）*  
+*字数：约 600 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

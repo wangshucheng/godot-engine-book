@@ -1,6 +1,6 @@
 # 第 42 篇：动画性能优化
 
-> **本卷定位**: 第四卷 动画系统（8 篇，卷末收尾）  
+> **本卷定位**: 第四卷 动画系统（8 篇）  
 > **前置知识**: 第 44 篇 骨骼动画  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家级
 
@@ -11,6 +11,8 @@
 动画性能优化是游戏开发中确保流畅体验的关键环节。复杂的角色动画系统可能占用大量 CPU 和 GPU 资源，尤其是在多角色场景中。通过合理的优化策略，可以在保持动画质量的同时，显著提升性能表现。
 
 本章将深入探讨动画压缩、GPU 加速、动画 LOD、批量更新等核心技术。
+
+> **篇名分工与文件名说明**：本篇讲的是**动画性能优化**（动画压缩、骨骼 LOD、骨骼网格批量更新）；文件名 `42-particle-system.md` 是早期命名遗留，为保持已发布的外部链接稳定而保留，不再改名。粒子系统本身的节点、过程材质与渲染绘制见第二卷 [第 20 篇《粒子系统》](/articles/20-particle-rendering.md)。
 
 ---
 
@@ -92,15 +94,27 @@ func _print_statistics():
     var fps_impact = (total_time / 16666.0) * 100
     print("Total FPS Impact: %.2f%%" % fps_impact)
 
-# 使用示例
-func update_animation():
-    $AnimationProfiler.start_profile("skeleton_update")
+# 使用示例（直接在本分析器节点上调用自身统计接口）
+func update_animation() -> void:
+    start_profile("skeleton_update")
     _update_skeletons()
-    $AnimationProfiler.end_profile("skeleton_update")
-    
-    $AnimationProfiler.start_profile("blend_tree")
+    end_profile("skeleton_update")
+
+    start_profile("blend_tree")
     _update_blend_trees()
-    $AnimationProfiler.end_profile("blend_tree")
+    end_profile("blend_tree")
+
+func _update_skeletons() -> void:
+    # 示例统计入口：遍历场景内骨骼节点，调用其自定义更新接口（若有）
+    for sk in get_tree().get_nodes_in_group("skeletons"):
+        if sk.has_method("update_bones"):
+            sk.call("update_bones")
+
+func _update_blend_trees() -> void:
+    # 示例统计入口：推进场景中标记为 active 的 AnimationTree
+    for t in get_tree().get_nodes_in_group("active_anim_trees"):
+        if t is AnimationTree:
+            (t as AnimationTree).advance(get_process_delta_time())
 ```
 
 ---
@@ -130,11 +144,12 @@ static func compress_animation(anim: Animation, threshold: float = 0.001) -> Ani
     var compressed = anim.duplicate()
     
     for track_idx in range(anim.get_track_count()):
-        var track = anim.get_track(track_idx)
+        # Animation 没有 get_track(idx) 返回轨道对象：用 track_get_type(idx) 查询轨道类型
+        var track_type := anim.track_get_type(track_idx)
         
-        if track.type == Animation.TYPE_VALUE:
+        if track_type == Animation.TYPE_VALUE:
             _compress_value_track(compressed, track_idx, threshold)
-        elif track.type == Animation.TYPE_ROTATION:
+        elif track_type == Animation.TYPE_ROTATION_3D:
             _compress_rotation_track(compressed, track_idx, threshold)
     
     return compressed
@@ -151,7 +166,7 @@ static func _compress_value_track(anim: Animation, track_idx: int, threshold: fl
     for i in range(1, key_count - 1):
         var prev_key = anim.track_get_key_value(track_idx, i - 1)
         var curr_key = anim.track_get_key_value(track_idx, i)
-        var next_key = anim.track_get_key_key(track_idx, i + 1)
+        var next_key = anim.track_get_key_value(track_idx, i + 1)
         
         # 线性插值误差检测
         var interpolated = prev_key.lerp(next_key, 0.5)
@@ -164,14 +179,36 @@ static func _compress_value_track(anim: Animation, track_idx: int, threshold: fl
     for i in range(keys_to_remove.size() - 1, -1, -1):
         anim.track_remove_key(track_idx, keys_to_remove[i])
 
+static func _compress_rotation_track(anim: Animation, track_idx: int, threshold: float) -> void:
+    # 旋转轨道关键帧是 Quaternion：用四元数点积误差近似最大角偏差
+    var key_count := anim.track_get_key_count(track_idx)
+    if key_count < 3:
+        return
+
+    var keys_to_remove: Array[int] = []
+    for i in range(1, key_count - 1):
+        var prev_q: Quaternion = anim.track_get_key_value(track_idx, i - 1)
+        var curr_q: Quaternion = anim.track_get_key_value(track_idx, i)
+        var next_q: Quaternion = anim.track_get_key_value(track_idx, i + 1)
+        var mid_q: Quaternion = prev_q.slerp(next_q, 0.5)
+        var err := 1.0 - absf(mid_q.dot(curr_q))
+        if err < threshold:
+            keys_to_remove.append(i)
+
+    for i in range(keys_to_remove.size() - 1, -1, -1):
+        anim.track_remove_key(track_idx, keys_to_remove[i])
+
 # 使用示例
 func load_and_compress_animation(path: String):
     var anim = load(path) as Animation
+    if anim == null or anim.get_track_count() == 0:
+        push_warning("动画为空或没有轨道：" + path)
+        return
     var compressed = AnimationKeyframeCompressor.compress_animation(anim, 0.001)
     
-    print("Original keys: ", anim.get_track_key_count(0))
-    print("Compressed keys: ", compressed.get_track_key_count(0))
-    print("Compression ratio: ", (1.0 - float(compressed.get_track_key_count(0)) / anim.get_track_key_count(0)) * 100, "%")
+    print("Original keys: ", anim.track_get_key_count(0))
+    print("Compressed keys: ", compressed.track_get_key_count(0))
+    print("Compression ratio: ", (1.0 - float(compressed.track_get_key_count(0)) / anim.track_get_key_count(0)) * 100, "%")
 ```
 
 ### 2.2 骨骼数据量化
@@ -215,12 +252,12 @@ func dequantize_transform(quantized: PackedInt32Array) -> Transform3D:
         quantized[2] / float(position_precision)
     )
     
-    var quat = Quaternion(
+    var quat := Quaternion(
         quantized[3] / float(rotation_precision),
         quantized[4] / float(rotation_precision),
         quantized[5] / float(rotation_precision),
         quantized[6] / float(rotation_precision)
-    )
+    ).normalized()
     
     var scale = Vector3(
         quantized[7] / float(scale_precision),
@@ -228,7 +265,8 @@ func dequantize_transform(quantized: PackedInt32Array) -> Transform3D:
         quantized[9] / float(scale_precision)
     )
     
-    return Transform3D(Basis(quat, scale), pos)
+    # Basis 没有 (Quaternion, Vector3) 双参构造：先由四元数建 Basis 再 scaled(scale)
+    return Transform3D(Basis(quat).scaled(scale), pos)
 
 # 内存节省计算
 func calculate_memory_savings(bone_count: int, animation_count: int) -> Dictionary:
@@ -320,8 +358,10 @@ func _ready() -> void:
         push_error("计算着色器读取失败：%s" % compute_spirv_path)
         return
 
-    # SPIR-V → 着色器 RID → 计算管线 RID
-    var shader: RID = _rd.shader_create_from_spirv(spirv)
+    # shader_create_from_spirv 参数是 RDShaderSPIRV（不是裸字节数组），按计算阶段填入 bytecode_compute
+    var spv_data := RDShaderSPIRV.new()
+    spv_data.bytecode_compute = spirv
+    var shader: RID = _rd.shader_create_from_spirv(spv_data)
     _pipeline = _rd.compute_pipeline_create(shader)
 
 func dispatch(group_x: int, group_y: int, group_z: int) -> void:
@@ -418,6 +458,12 @@ func _should_update(lod: int, counter: int) -> bool:
         2: return counter % 4 == 0  # 每 4 帧
         3: return false         # 暂停
     return true
+
+func _update_animation(character: Node3D, delta: float) -> void:
+    # 低频率更新档位下由外部按累计步长手动推进 AnimationPlayer
+    var ap := character.get_node_or_null("AnimationPlayer") as AnimationPlayer
+    if ap:
+        ap.advance(delta)
 
 func _apply_lod(character: Node3D, lod: int):
     var anim_tree = character.get_node_or_null("AnimationTree")
@@ -580,22 +626,20 @@ func _cleanup_cache():
 ---
 
 *写作时间：2026-03-21*  
-*字数：约 700 字（不含代码块）（不含代码块）（不含代码块）*  
+*字数：约 800 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [2D 粒子](https://docs.godotengine.org/en/stable/tutorials/2d/2d_particles.html)、[粒子材质](https://docs.godotengine.org/en/stable/tutorials/2d/2d_particles.html)
-- **类参考**: [GPUParticles2D](https://docs.godotengine.org/en/stable/classes/class_gpuparticles2d.html)、[CPUParticles2D](https://docs.godotengine.org/en/stable/classes/class_cpuparticles2d.html)、[ParticleProcessMaterial](https://docs.godotengine.org/en/stable/classes/class_particleprocessmaterial.html)
-- **源码位置**: `scene/2d/gpu_particles_2d.cpp`、`scene/resources/particle_process_material.cpp`
-
----
+- **官方文档**: [动画系统](https://docs.godotengine.org/en/stable/tutorials/animation/index.html)、[AnimationTree](https://docs.godotengine.org/en/stable/tutorials/animation/animation_tree.html)
+- **类参考**: [AnimationTree](https://docs.godotengine.org/en/stable/classes/class_animationtree.html)、[Skeleton3D](https://docs.godotengine.org/en/stable/classes/class_skeleton3d.html)、[MeshInstance3D](https://docs.godotengine.org/en/stable/classes/class_meshinstance3d.html)
+- **源码位置**: `scene/animation/animation_mixer.cpp`、`scene/animation/animation_player.cpp`、`scene/3d/skeleton_3d.cpp`
 
 ---
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
-**上一篇**: [第 44 篇：骨骼动画](/articles/44-skeletal-animation.md)
+**上一篇**: [第 44 篇：骨骼动画](/articles/44-skeletal-animation.md)  
 **下一篇**: [第 45 篇：音频系统](/articles/45-audio-system.md)

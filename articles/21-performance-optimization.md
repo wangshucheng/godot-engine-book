@@ -7,6 +7,7 @@
 > **可见性剔除与距离 LOD**（`visibility_range_*` / `lod_bias` / 基于 **Embree** 的遮挡剔除）、
 > **统一性能数字口径与测试条件模板**（引擎版本 / GPU / 分辨率 / 场景规模 / 采样方式）。
 > 读完你应该能自己产出一份「可复现」的性能报告，而不是一句「好像变快了」。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 11 篇《Godot 渲染架构概述》、第 14 篇《场景渲染流程》。
 > **难度**：进阶。
 
@@ -347,7 +348,8 @@ extends Node3D
 
 const CHUNK_SIZE := 32.0
 const GRID := 24
-const TREE_MESH := preload("res://meshes/tree.tscn")
+# MultiMesh.mesh 要的是 Mesh 资源而不是 PackedScene；在编辑器中拖入网格资源（也可用 load() 按路径加载 .tres）
+@export var tree_mesh: Mesh
 
 var _chunks: Dictionary = {}
 
@@ -359,11 +361,13 @@ func _build() -> void:
 				add_child(chunk)
 
 func _make_chunk(gx: int, gz: int) -> Node:
+	if tree_mesh == null:
+		return null
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.instance_count = 64
-	mm.mesh = TREE_MESH
+	mm.mesh = tree_mesh
 
 	var count := 0
 	var origin := Vector3(gx * CHUNK_SIZE, 0.0, gz * CHUNK_SIZE)
@@ -661,7 +665,7 @@ img.compress(Image.COMPRESS_BPTC, 0.9)
 | 粒子铺满屏幕 | 同上 | 降粒子数、降屏幕覆盖、减通道 |
 | UI 大量叠层 | 2D 的 overdraw | 合并 UI 层、减少全屏半透明遮罩 |
 
-> 调试方法见第 22 篇《渲染调试工具》（`Viewport.DebugDraw` 全 27 项）。
+> 调试方法见第 22 篇《渲染调试工具》（`Viewport.DebugDraw` 在 4.3–4.6 为 27 项，自 4.7 起新增 2 项区域光调试共 29 项；本书基线 4.7.2 为 29 项）。
 
 ### 4.3 后处理
 
@@ -944,7 +948,7 @@ func _write_report() -> void:
 **第 22 篇：渲染调试工具**
 
 - 渲染 Debug 开关：碰撞体、导航网格
-- Viewport 可视化：`Viewport.DebugDraw` 全 27 项
+- Viewport 可视化：`Viewport.DebugDraw` 共 29 项（4.3–4.6 为 27 项，含 4.7 新增的 2 项区域光调试）
 - 性能监控：Performance 监视器与渲染统计
 - Vulkan 验证层与 GPU 帧分析（RenderDoc / apitrace / Nsight）
 
@@ -957,7 +961,7 @@ func _write_report() -> void:
 
 ---
 
-**上一篇**: [第 20 篇：粒子渲染](/articles/20-particle-rendering.md)
+**上一篇**: [第 20 篇：粒子系统](/articles/20-particle-rendering.md)  
 **下一篇**: [第 22 篇：渲染调试工具](/articles/22-rendering-debug-tools.md)
 
 ---

@@ -1,7 +1,7 @@
 # 第 38 篇：动画控制器
 
 > **本卷定位**: 第四卷 动画系统（8 篇）  
-> **前置知识**: 第 37 章 动画系统基础  
+> **前置知识**: 第 37 篇 动画系统基础  
 > **难度等级**: ⭐⭐⭐ 中级
 
 ---
@@ -426,7 +426,7 @@ func _ready() -> void:
     lib.add_animation(&"idle", anim)
     mixer.add_animation_library(&"", lib)
 
-    print("当前动画：%s" % mixer.current_animation)
+    print("库中动画列表：%s" % str(mixer.get_animation_list()))  # AnimationMixer 没有 current_animation
 ```
 
 **动画键名规则**（`AnimationPlayer` 官方类参考）：
@@ -689,7 +689,7 @@ func _on_animation_finished(anim_name: StringName) -> void:
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 37 篇：动画系统基础](/articles/37-animation-system-basics.md)
+**上一篇**: [第 37 篇：动画系统基础](/articles/37-animation-system-basics.md)  
 **下一篇**: [第 39 篇：动画混合](/articles/39-animation-blending.md)
 
 ---
@@ -699,7 +699,7 @@ func _on_animation_finished(anim_name: StringName) -> void:
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 2,200 字（不含代码块）（不含代码块）*  
+*字数：约 2,200 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

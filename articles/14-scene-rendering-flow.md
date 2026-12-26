@@ -2,7 +2,8 @@
 
 > **本章导读**：本章把"场景渲染流程"从概念图换成源码级事实。
 > 读完后你能：（1）在编辑器 Visual Profiler 里对号入座每一个时间条；（2）说清深度预通道、阴影、GI、SDFGI、体积雾、透明各自落在哪个 pass；（3）遇到排序 / 深度 / 覆盖类问题时，知道该翻源码的哪个函数；（4）分清 Godot 4 有与没有的能力边界。
-> **前置知识**：第 11 篇《Godot 渲染架构总览》第 8 章「渲染线程模型与帧管线」。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
+> **前置知识**：第 11 篇《Godot 渲染架构概述》第 8 章「渲染线程模型与帧管线」。
 > **难度**：进阶。
 
 > **摘要**：场景渲染是 Godot 渲染系统的核心。本文将深入分析场景渲染流程、剔除、排序、合批。
@@ -828,15 +829,21 @@ SDFGI 在场景中布置一批探针，每个探针记录周围若干个方向�
 extends CompositorEffect
 
 func _render_callback(effect_callback_type: int, render_data: RenderData) -> void:
-    # effect_callback_type 一定等于你在 effect_callback_type 里指定的那个
-    var rsb := render_data.get_render_scene_buffers()
-    var color := rsb.get_texture("render_buffers", "color")
-    # …在这里用 RenderingDevice 录制你自己的 pass
+    # effect_callback_type 等于你在 effect_callback_type 属性里指定的回调阶段
+    var rsb := render_data.get_render_scene_buffers() as RenderSceneBuffersRD
+    if rsb == null:
+        return
+    var color: RID = rsb.get_texture("render_buffers", "color")
+    # 在这里用 RenderingDevice 录制你自己的 pass（color 即颜色缓冲纹理 RID）
+    pass
 
-# 挂到环境上
-var compositor := Compositor.new()
-compositor.compositor_effects = [my_effect]
-environment.compositor = compositor
+# 挂到 WorldEnvironment 节点上：compositor 是 WorldEnvironment / Camera3D 的成员，不在 Environment 资源上
+func attach_to_environment(wenv: WorldEnvironment, effect: CompositorEffect) -> void:
+    if wenv == null or effect == null:
+        return
+    var compositor := Compositor.new()
+    compositor.compositor_effects = [effect]
+    wenv.compositor = compositor
 ```
 
 **五个回调点**（`CompositorEffect.EffectCallbackType`，与 `RenderingServer.CompositorEffectCallbackType` 一一对应）：
@@ -956,7 +963,7 @@ enum CompositorEffectCallbackType {   // servers/rendering/rendering_server.h:10
 
 ---
 
-**上一篇**: [第 13 篇：Godot vs Unity 渲染对比](/articles/13-godot-vs-unity-rendering.md)
+**上一篇**: [第 13 篇：Godot vs Unity 渲染对比](/articles/13-godot-vs-unity-rendering.md)  
 **下一篇**: [第 15 篇：光照系统](/articles/15-lighting-system.md)
 
 ---

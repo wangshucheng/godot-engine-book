@@ -1,6 +1,6 @@
 # 第 70 篇：GDExtension 进阶开发
 
-> **本卷定位**: 引擎扩展开发卷  
+> **本卷定位**: 第九卷 引擎扩展开发（4 篇）  
 > **前置知识**: GDExtension 入门（C++、SCons 构建、基础类注册），建议先读第七卷脚本系统  
 > **难度等级**: ⭐⭐⭐⭐⭐ 专家
 
@@ -477,9 +477,14 @@ if (timer_node->is_connected("timeout", callable_mp(this, &WaveEmitter::on_timer
 ```gdscript
 extends Node
 
-@onready var emitter: WaveEmitter = $WaveEmitter
+# WaveEmitter 由本篇 GDExtension 注册：不标静态类型 + get_node_or_null，
+# 使脚本在未编译扩展的工程中也能通过静态编译
+@onready var emitter = get_node_or_null("WaveEmitter")
 
 func _ready() -> void:
+    if emitter == null:
+        push_warning("场景中找不到 WaveEmitter 节点（请先构建并加载扩展）")
+        return
     # 方式一：直接连接
     emitter.burst_finished.connect(_on_burst_finished)
     # 方式二：带连接标志（一次性）
@@ -1092,10 +1097,10 @@ void WaveEmitterEditorPlugin::_exit_tree() {
 
 ```bash
 # Debug 构建：带调试符号、无优化，对应引擎的 template_debug
-scons platform=windows target=template_debug dev_build=yes
+scons platform=windows target=template_debug dev_build=yes api_version=4.7
 
 # Release 构建：优化，对应 template_release
-scons platform=windows target=template_release
+scons platform=windows target=template_release api_version=4.7
 ```
 
 `dev_build=yes` 进一步开启 godot-cpp 的调试检查（如绑定一致性断言），开发期建议常开。注意 `.gdextension` 文件中 `debug`/`release` 键与构建产物的对应关系必须一致——编辑器以 debug 配置运行时加载 `*.debug.*` 条目。
@@ -1169,23 +1174,23 @@ void WaveEmitter::apply_preset_to(WaveEmitter *p_target) {
 │  iOS       │ .xcframework        │ .xcframework        │         │
 │            └─────────────────────┴─────────────────────┘         │
 │                                                                  │
-│  godot-cpp 版本必须与目标 Godot 小版本分支匹配（4.1 / 4.2 ...）  │
+│ 绑定库用 godot-cpp 固定 tag 锁定，目标小版本由构建参数指定            │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-各平台构建命令：
+各平台构建命令（以下均在已按固定 tag `10.0.1-stable` 锁定 godot-cpp 的扩展目录执行，`api_version=4.7` 指定面向 Godot 4.7 的 API）：
 
 ```bash
 # Windows（在装了 MSVC 或 MinGW 的机器上）
-scons platform=windows target=template_debug arch=x86_64
-scons platform=windows target=template_release arch=x86_64
+scons platform=windows target=template_debug arch=x86_64 api_version=4.7
+scons platform=windows target=template_release arch=x86_64 api_version=4.7
 
 # Linux
-scons platform=linux target=template_release arch=x86_64
+scons platform=linux target=template_release arch=x86_64 api_version=4.7
 
 # macOS：分别构建两个架构，再合成 universal
-scons platform=macos target=template_release arch=arm64
-scons platform=macos target=template_release arch=x86_64
+scons platform=macos target=template_release arch=arm64 api_version=4.7
+scons platform=macos target=template_release arch=x86_64 api_version=4.7
 # godot-cpp 的 SConstruct 通常直接支持 universal 框架打包，
 # 或用 lipo 手动合成后放进 .framework 目录结构
 ```
@@ -1213,7 +1218,7 @@ scons platform=macos target=template_release arch=x86_64
 [configuration]
 
 entry_symbol = "wave_library_init"
-compatibility_minimum = "4.3"
+compatibility_minimum = "4.7.2"
 reloadable = true
 
 [libraries]
@@ -1233,7 +1238,7 @@ macos.release          = "res://addons/wave/bin/libwave.macos.template_release.f
 
 要点：
 
-- `compatibility_minimum` 防止过旧版本的 Godot 加载你的扩展（版本不兼容会崩溃，不如优雅拒绝）。GDExtension 的兼容承诺是**向后兼容**：针对 4.3 构建的扩展可在 4.4+ 运行，反之不行。本书基线是 4.7.2，所以这里写 `"4.7.2"`——用 4.7.2 分支的 godot-cpp 构建，却声明兼容 4.1，等于对引擎谎报了自己的 ABI 边界。
+- `compatibility_minimum` 声明的是扩展对**运行引擎的最低兼容版本下限**，引擎版本低于它时直接拒绝加载（版本不兼容可能引发崩溃，不如优雅拒绝）。GDExtension 的兼容承诺是**向后兼容**：针对较早小版本构建的扩展可在较晚小版本运行，反之不行。注意区分三个口径：`compatibility_minimum` 约束用户引擎的最低运行版本；本书基线 **4.7.2** 是我们编写与核对示例的固定版本；godot-cpp v10 构建参数 `api_version`（两段小版本如 `"4.7"`）指定生成哪一版 API 的绑定。本例用 godot-cpp tag `10.0.1-stable` 并以 `api_version=4.7` 构建，在 4.7.2 基线上核对，所以运行下限写 `"4.7.2"`——若构建目标明明是 4.7 却声明兼容 `"4.1"`，等于对 4.1 引擎谎报了自己的 ABI 边界；只有确实只用 4.3 的 API 并把构建目标设为 `api_version=4.3` 时，才可把运行下限调低到 4.3。
 - 键的格式为 `<platform>.<target_feature>[.<arch>]`。`target_feature` 是构建类型标识，取值含 `editor` / `template_debug` / `template_release`；实际项目里最常见的是两个简写 `debug`（对应 `template_debug` / `editor` 构建）与 `release`（对应 `template_release` 构建），godot-cpp 官方示例的 `my_test.gdextension` 用的就是 `macos.debug` / `windows.release.x86_64` 这种写法。`arch` 段可选，macOS 因使用 universal 二进制通常不写架构段。
 - 引擎判定键的方式：把键按 `.` 拆成若干段，每一段都必须命中当前环境的特性标签（`OS::has_feature()`），全部命中才选这条；多条命中时取**标签段数最多**的一条。按 Godot 4.7.2 `core/os/os.cpp` 的实现：`editor` → 编辑器构建，`template` / `template_debug` / `template_release` → 导出模板构建，`debug` → 带 `DEBUG_ENABLED` 的构建，`release` → 发布模板构建。
 - macOS 的值指向的是 **`.framework` 包目录本身**（不是包内的动态库）：包内还必须有与包名同名的动态库、`Info.plist` 与 `Resources/` 目录，缺一就不是合法的 macOS bundle（详见第 72 篇 3.5 节的打包步骤）。
@@ -1278,8 +1283,8 @@ jobs:
 
       - name: 构建（debug + release）
         run: |
-          scons platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_debug
-          scons platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_release
+          scons platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_debug api_version=4.7
+          scons platform=${{ matrix.platform }} arch=${{ matrix.arch }} target=template_release api_version=4.7
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
@@ -1325,9 +1330,13 @@ wave-plugin.zip
 extends EditorPlugin
 
 func _enter_tree() -> void:
-    var icon := preload("res://addons/wave/icons/wave_emitter.svg")
-    # add_custom_type 需要 Script 参数，因此用极简 GDScript 类承接图标展示
-    add_custom_type("WaveEmitter", "Node2D", preload("res://addons/wave/wave_emitter_alias.gd"), icon)
+    # 图标与承接脚本路径按读者工程实际文件加载；load 避免文件未就位时解析期 preload 报错
+    var icon := load("res://addons/wave/icons/wave_emitter.svg") as Texture2D
+    var alias_script := load("res://addons/wave/wave_emitter_alias.gd") as GDScript
+    if icon == null or alias_script == null:
+        push_error("图标或承接脚本不存在，跳过注册 WaveEmitter 自定义类型")
+        return
+    add_custom_type("WaveEmitter", "Node2D", alias_script, icon)
 
 func _exit_tree() -> void:
     remove_custom_type("WaveEmitter")
@@ -1404,8 +1413,8 @@ func _exit_tree() -> void:
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [What is GDExtension?](https://docs.godotengine.org/en/stable/tutorials/scripting/gdextension/what_is_gdextension.html)
-- **官方文档**: [GDExtension C++ example](https://docs.godotengine.org/en/stable/tutorials/scripting/gdextension/gdextension_cpp_example.html)
+- **官方文档**: [What is GDExtension?](https://docs.godotengine.org/en/stable/engine_details/engine_api/gdextension/what_is_gdextension.html)
+- **官方文档**: [GDExtension C++ example](https://docs.godotengine.org/en/stable/tutorials/scripting/cpp/gdextension_cpp_example.html)
 - **官方文档**: [Extending Godot with C++（模块与 GDExtension 总览）](https://docs.godotengine.org/en/latest/engine_details/engine_api/index.html)
 - **源码位置**: `core/object/class_db.cpp`（ClassDB 与 MethodBind）、`godot-cpp/include/godot_cpp/core/class_db.hpp`（绑定模板）、`godot-cpp/include/godot_cpp/classes/editor_plugin_registration.hpp`
 - **绑定仓库**: [godotengine/godot-cpp](https://github.com/godotengine/godot-cpp)
@@ -1427,13 +1436,13 @@ func _exit_tree() -> void:
 
 ---
 
-**上一篇**: [第 69 篇：GDExtension 架构与入门](/articles/69-gdextension-basics.md)
+**上一篇**: [第 69 篇：GDExtension 架构与入门](/articles/69-gdextension-basics.md)  
 **下一篇**: [第 71 篇：引擎 C++ 自定义模块开发](/articles/71-custom-modules-cpp.md)
 
 ---
 
 *写作时间：2026-08-27*  
-*字数：约 5,700 字（不含代码块）（不含代码块）*  
+*字数：约 5,800 字（不含代码块）*  
 *状态：✅ 完成*
 
 ---

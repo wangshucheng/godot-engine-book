@@ -1,7 +1,7 @@
 # 第 39 篇：动画混合
 
 > **本卷定位**: 第四卷 动画系统（8 篇）  
-> **前置知识**: 第 38 章 动画控制器  
+> **前置知识**: 第 38 篇 动画控制器  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -69,6 +69,7 @@ Godot 的混合能力集中在 `AnimationNodeBlendTree`（混合树）里：树�
 ```gdscript
 # 动画混合参数
 class_name AnimationBlendParameters
+extends Node
 
 @export var blend_weight: float = 0.5
 @export var blend_mode: int = 0  # 0: linear, 1: add, 2: multiply
@@ -106,7 +107,7 @@ extends AnimationNodeBlend2
 @export var input_a: AnimationNode
 @export var input_b: AnimationNode
 
-func _ready():
+func _init():
     # AnimationNode 的输入端口用 add_input() / set_input_name() 声明，
     # 不是 set_input(index, node)。
     if input_a:
@@ -178,7 +179,7 @@ extends AnimationNodeAdd2
 @export var input_a: AnimationNode
 @export var input_b: AnimationNode
 
-func _ready():
+func _init():
     # Add2 的两个输入端口在编辑器里叫 "in" 与 "add"
     if input_a:
         add_input("in")
@@ -236,7 +237,7 @@ extends AnimationNodeBlend3
 @export var input_minus: AnimationNode
 @export var input_plus: AnimationNode
 
-func _ready():
+func _init():
     # Blend3 有三个输入：基础、-blend、+blend
     if input_base:
         add_input("in")
@@ -446,6 +447,8 @@ func clear_cache() -> void:
 # 动画混合LOD：按距离切换到更简单的混合结构
 class_name AnimationBlendLOD
 
+extends Node
+
 @export var tree: AnimationTree
 @export var lod_distances: Array = [10, 30, 50]
 
@@ -470,6 +473,8 @@ func update_lod(camera_position: Vector2, character: Node2D):
 ```gdscript
 # 动画混合压缩：减少混合树里同时参与求值的输入数
 class_name AnimationBlendCompressor
+
+extends Node
 
 @export var tree: AnimationTree
 @export var max_inputs: int = 2
@@ -1069,7 +1074,7 @@ func _ready() -> void:
 
 ## 📋 上下篇导航
 
-**上一篇**: [第 38 篇：动画控制器](/articles/38-animation-controller.md)
+**上一篇**: [第 38 篇：动画控制器](/articles/38-animation-controller.md)  
 **下一篇**: [第 40 篇：角色动画](/articles/40-character-animation.md)
 
 ---

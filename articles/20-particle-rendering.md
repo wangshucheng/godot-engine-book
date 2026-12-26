@@ -1,4 +1,4 @@
-# 第 20 篇：粒子渲染
+# 第 20 篇：粒子系统
 
 > **本章导读**：粒子是渲染系统里最容易「看起来很贵」的模块。本章把 Godot 4.x 的粒子拆成三层讲清楚：
 > **节点层**（`GPUParticles2D` / `GPUParticles3D` / `CPUParticles2D` / `CPUParticles3D` 四个节点各自的职责与取舍）、
@@ -6,6 +6,7 @@
 > **渲染层**（`draw_pass_1..4`、`BILLBOARD_PARTICLES` 广告牌、粒子拖尾）。
 > 读完你应该能独立回答三个问题：为什么 Compatibility 渲染器里 GPU 粒子不出画面；同一个特效该选 GPU 还是 CPU 粒子；
 > 怎么用 `shader_type particles` 写自定义粒子着色器（`CUSTOM` / `COLOR` / `VELOCITY` / `MASS` / `ACTIVE` 等内置量）。
+> **本卷定位**: 第二卷 渲染系统（12 篇）  
 > **前置知识**：第 17 篇《GDShader 语言》、第 19 篇《后处理效果》。
 > **难度**：进阶。
 
@@ -607,18 +608,19 @@ void process() {
 >
 > 它们是 `ParticleProcessMaterial` 上的**过程材质属性**：`particle_flag_disable_z` / `particle_flag_rotate_y` / `particle_flag_align_y`，对应枚举 `ParticleProcessMaterial.PARTICLE_FLAG_DISABLE_Z` / `_ROTATE_Y` / `_ALIGN_Y_TO_VELOCITY`——见本章过程材质一节。
 
-配套的 `GPUParticles3D` 侧常量（4.7.2 的类常量，描述 `start()` 里哪些输出会被写回粒子状态）：
+手动发射粒子的 `GPUParticles3D.emit_particle(xform, velocity, color, custom, flags)` 最后一个参数 `flags` 用这组类常量按位组合（指定哪些分量写入新粒子）：
 
-| 常量 | 含义 |
-|------|------|
-| `EMIT_FLAG_POSITION` | `POSITION` 的输出生效 |
-| `EMIT_FLAG_ROTATION_SCALE` | `ROTATION` 的输出生效 |
-| `EMIT_FLAG_VELOCITY` | `VELOCITY` 的输出生效 |
-| `EMIT_FLAG_COLOR` | `COLOR` 的输出生效 |
-| `EMIT_FLAG_CUSTOM` | `CUSTOM` 的输出生效 |
+| 常量 | 值 | 含义 |
+|------|----|------|
+| `EMIT_FLAG_POSITION` | 1 | 写入变换（位置/旋转/缩放） |
+| `EMIT_FLAG_ROTATION_SCALE` | 2 | 写入旋转与缩放部分 |
+| `EMIT_FLAG_VELOCITY` | 4 | 写入 `velocity` |
+| `EMIT_FLAG_COLOR` | 8 | 写入 `color` |
+| `EMIT_FLAG_CUSTOM` | 16 | 写入 `custom` |
 
-> 📌 4.3 里这些 `EMIT_FLAG_*` 是 **`GPUParticles3D` 的类常量**，脚本里没有对应的可写属性；
-> 实际控制初始状态的做法是在 `start()` 里直接写 `POSITION` / `VELOCITY` / `COLOR` / `CUSTOM`。
+> 📌 别把两类名字混淆：
+> - 脚本里调 `emit_particle()` 用上面 `GPUParticles3D` 的 `EMIT_FLAG_` 系列常量 常量；粒子着色器里调内建函数 `emit_subparticle()` 用的是着色器内建常量 `FLAG_EMIT_POSITION` / `FLAG_EMIT_ROT_SCALE` / `FLAG_EMIT_VELOCITY` / `FLAG_EMIT_COLOR` / `FLAG_EMIT_CUSTOM`（注意拼写是 `ROT_SCALE`，不是 `ROTATION_SCALE`）。
+> - 粒子着色器的 `start()` / `process()` 里**没有** `POSITION` 或 `ROTATION` 变量：位置与旋转都在 **`inout mat4 TRANSFORM`**（粒子位置为 `TRANSFORM[3].xyz`），速度写 `VELOCITY`、颜色写 `COLOR`、自定义四通道写 `CUSTOM`。
 
 ### 3.4 一个完整例子：带噪声漂移的火花
 
@@ -629,9 +631,19 @@ uniform float drift_strength = 2.0;
 uniform float spin_speed = 3.0;
 uniform bool use_custom_seed = true;
 
+// GDShader 没有 GLSL 的 randf() 函数：用粒子内建序号 INDEX 做确定性整数哈希生成 [0,1) 随机数
+float hash_to_unit(uint x) {
+    x = x * 1664525u + 1013904223u;
+    x ^= x >> 16u;
+    x = x * 2246822519u;
+    x ^= x >> 13u;
+    return float(x) / 4294967296.0;
+}
+
 void start() {
-    // 每个粒子出生时的初始状态
-    CUSTOM = vec4(use_custom_seed ? randf() : 0.0, 0.0, 0.0, 0.0);
+    // 每个粒子出生时的初始状态（CUSTOM.x 存本颗粒子的随机种子）
+    uint seed_val = INDEX * 747796405u + 2891336453u;
+    CUSTOM = vec4(use_custom_seed ? hash_to_unit(seed_val) : 0.0, 0.0, 0.0, 0.0);
     VELOCITY = vec3(0.0, 1.0, 0.0);
     MASS = 0.05;
     COLOR = vec4(1.0, 0.8, 0.3, 1.0);
@@ -642,21 +654,20 @@ void process() {
     // 唯一能跨帧保存的自定义通道
     CUSTOM.y += DELTA;
 
-    // 存活时间归一化：1 表示刚出生，0 表示即将消失
+    // 用 LIFETIME 夹在 [0,1] 演示亮度/透明度衰减（精确剩余寿命曲线可用 CUSTOM.y 自行计算）
     float life = clamp(LIFETIME, 0.0, 1.0);
 
-    // 用 CUSTOM 里存的随机种子做一个廉价的伪随机漂移
+    // 用 CUSTOM 里存的随机种子做三角函数伪随机漂移（位置偏移通过 TRANSFORM 累加）
     float t = CUSTOM.x * 6.2831853 + CUSTOM.y;
     vec3 drift = vec3(sin(t), cos(t * 1.3), sin(t * 0.7));
 
-    VELOCITY += drift * drift_strength * DELTA;
-    VELOCITY.y -= 9.8 * DELTA;          // 手写重力
-    POSITION += VELOCITY * DELTA;
+    TRANSFORM[3].xyz += drift * drift_strength * DELTA;  // 额外位置偏移写 TRANSFORM[3].xyz
+    VELOCITY.y -= 9.8 * DELTA;          // 重力改速度，位置由引擎按 VELOCITY 积分
 
-    // 旋转
-    ROTATION += vec3(0.0, spin_speed * DELTA, 0.0);
+    // 自转角度记录在 CUSTOM.z（跨帧保留）；若要把旋转写进几何变换，可对 TRANSFORM 左上 3x3 乘旋转矩阵
+    CUSTOM.z += spin_speed * DELTA;
 
-    // 越老越暗、越老越透明
+    // 越老越暗、越老越透明（原 alpha 随寿命比例衰减）
     COLOR = vec4(COLOR.rgb * life, COLOR.a * life);
 }
 ```
@@ -665,9 +676,14 @@ void process() {
 
 ```gdscript
 var shader := Shader.new()
+# 示例粒子着色器代码（完整最小可编译模板：不写 ... 省略号占位）
 shader.code = """
 shader_type particles;
-...
+
+void process() {
+    // 粒子每帧下落并在生命周期内由引擎推进 POSITION
+    VELOCITY.y -= 9.8 * DELTA;
+}
 """
 
 var shader_material := ShaderMaterial.new()
@@ -914,7 +930,7 @@ emitter.draw_passes = 1
 | 骨骼网格**批量更新**（SkinnedMesh + MultiMesh） | **第 42 篇** | 属于动画系统的批量更新策略 |
 | 粒子数量按距离降级 | **本篇** | 属于粒子渲染路径 |
 
-> 📌 简单说：**本篇管「粒子长什么样、怎么画」，第 42 篇管「骨骼动画怎么省」**。
+> 📌 简单说：**本篇管「粒子长什么样、怎么画」，[第 42 篇《动画性能优化》](/articles/42-particle-system.md)管「骨骼动画怎么省」**。
 > 两篇都会碰到 `MultiMesh`，但用途不同——本篇的多网格是「同一种粒子网格的 N 个实例」，
 > 第 42 篇的多网格是「N 个带骨骼的角色共用一份骨骼动画数据」。
 
@@ -1000,7 +1016,7 @@ func _report() -> void:
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [3D 粒子系统](https://docs.godotengine.org/en/stable/tutorials/3d/particles/index.html)、[粒子材质](https://docs.godotengine.org/en/stable/tutorials/3d/particles/process_material.html)、[粒子着色器（Shader reference）](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/particle_shader.html)
+- **官方文档**: [3D 粒子系统](https://docs.godotengine.org/en/stable/tutorials/3d/particles/index.html)、[粒子过程材质属性](https://docs.godotengine.org/en/stable/tutorials/3d/particles/process_material_properties.html)、[粒子着色器（Shader reference）](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/particle_shader.html)
 - **类参考**: [GPUParticles3D](https://docs.godotengine.org/en/stable/classes/class_gpuparticles3d.html)、[CPUParticles3D](https://docs.godotengine.org/en/stable/classes/class_cpuparticles3d.html)、[ParticleProcessMaterial](https://docs.godotengine.org/en/stable/classes/class_particleprocessmaterial.html)、[StandardMaterial3D](https://docs.godotengine.org/en/stable/classes/class_standardmaterial3d.html)
 - **源码位置**: `scene/3d/gpu_particles_3d.h`、`scene/3d/cpu_particles_3d.h`、`scene/resources/particle_process_material.cpp`、`servers/rendering/renderer_rd/shaders/storage/`
 
@@ -1024,7 +1040,7 @@ func _report() -> void:
 
 ---
 
-**上一篇**: [第 19 篇：后处理效果](/articles/19-post-processing-effects.md)
+**上一篇**: [第 19 篇：后处理效果](/articles/19-post-processing-effects.md)  
 **下一篇**: [第 21 篇：渲染性能优化](/articles/21-performance-optimization.md)
 
 ---

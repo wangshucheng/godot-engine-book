@@ -7,14 +7,18 @@
     python tools/verify_book.py --rules api    # 只跑 API 存在性
     python tools/verify_book.py --selftest     # 跑判据自检（阳性对照）
     python tools/verify_book.py --report out.txt
+    python tools/verify_book.py --update-stats   # 显式把实测统计写回门面文件（默认门禁只读）
 
 规则组:
-    structure  围栏闭合 / 表格列数 / 内部链接 / 行尾 / 篇末四件套
+    structure  围栏闭合 / 表格列数 / git 跟踪内部链接 / LF 行尾 / H1 与标题层级 /
+               篇首前置元信息 / prev-next 与 _sidebar 顺序一致 / 篇末小节
+    syntax     GDScript 解析期错误（脚本级 extends、class_name 数量、同作用域 func 重名、
+               成员遮蔽、括号配对、缩进混用、非法换行续行、非 Node 基类用 self 节点 API）
     api        代码块与正文里的 Godot API 是否真实存在（比对基线版本的官方类参考）
-    stats      README / 封面的统计读数是否与书稿实测一致
+    stats      README / 封面 / 68 / 自报字数尾注的统计读数是否与书稿实测一致
     perf       性能数字是否带测试条件或「示意数据」标注
 
-退出码: 0 = 全通过；1 = 有 error 级问题；2 = 门禁自身出错。
+退出码: 0 = 全通过；1 = 有 error 级问题（或 --strict 下有 warning）；2 = 门禁自身出错或 --rules 参数错误。
 """
 from __future__ import annotations
 
@@ -22,8 +26,11 @@ import argparse
 import io
 import json
 import os
+import posixpath
 import re
+import subprocess
 import sys
+import urllib.parse
 from dataclasses import dataclass, field
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -39,16 +46,9 @@ LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 CLASS_TOKEN_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 UPPER_CONST_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
-# 工作区行尾约定：仓库内是 LF（git 规范化），Windows 检出时是 CRLF（core.autocrlf=true）。
-# 「必须 CRLF」只对 Windows 本地有意义；在 Linux CI 上检出的是 LF，不该判错。
-# 可用环境变量 GODOT_BOOK_CRLF=on|off 显式覆盖（默认按平台自动判断）。
-_crlf_mode = os.environ.get("GODOT_BOOK_CRLF", "").strip().lower()
-if _crlf_mode in ("0", "off", "false", "no"):
-    REQUIRE_CRLF = False
-elif _crlf_mode in ("1", "on", "true", "yes"):
-    REQUIRE_CRLF = True
-else:
-    REQUIRE_CRLF = os.name == "nt"
+# 行尾约定：仓库根目录 .gitattributes 配置 `* text=auto eol=lf`，
+# 因此所有平台（Windows 工作区与 Linux CI）统一要求 LF 行尾，不允许任何 CR。
+
 
 # GDScript 语言层内建函数（不在官方类参考的 @GlobalScope 里）
 LANG_BUILTINS = set(
@@ -140,20 +140,29 @@ def strip_comment(line: str) -> str:
     out = []
     in_str = False
     quote = ""
-    for ch in line:
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
         if in_str:
             out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(line[i + 1])
+                i += 2
+                continue
             if ch == quote:
                 in_str = False
+            i += 1
             continue
         if ch in "\"'":
             in_str = True
             quote = ch
             out.append(ch)
-            continue
-        if ch == "#":
+        elif ch == "#":
             break
-        out.append(ch)
+        else:
+            out.append(ch)
+        i += 1
     return "".join(out)
 
 
@@ -161,20 +170,30 @@ def strip_strings(line: str) -> str:
     out = []
     in_str = False
     quote = ""
-    for ch in line:
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
         if in_str:
+            if ch == "\\" and i + 1 < n:
+                out.append(" ")
+                out.append(" ")
+                i += 2
+                continue
             if ch == quote:
                 in_str = False
                 out.append(ch)
             else:
                 out.append(" ")
+            i += 1
             continue
         if ch in "\"'":
             in_str = True
             quote = ch
             out.append(ch)
-            continue
-        out.append(ch)
+        else:
+            out.append(ch)
+        i += 1
     return "".join(out)
 
 
@@ -235,8 +254,144 @@ def strip_code(code: str) -> str:
     return "".join(out)
 
 
+def strip_code_keep_strings(code: str) -> str:
+    """去掉注释（含多行字符串相邻行之间的注释处理），保留字符串字面量内容，支持三引号与转义。"""
+    out = []
+    i = 0
+    n = len(code)
+    state = None
+    while i < n:
+        ch = code[i]
+        if state is None:
+            if code.startswith('"""', i) or code.startswith("'''", i):
+                state = code[i:i + 3]
+                out.append(state)
+                i += 3
+                continue
+            if ch in "\"'":
+                state = ch
+                out.append(ch)
+                i += 1
+                continue
+            if ch == "#":
+                j = code.find("\n", i)
+                if j < 0:
+                    j = n
+                out.append(" " * (j - i))
+                i = j
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        if len(state) == 3:
+            if code.startswith(state, i):
+                out.append(state)
+                i += 3
+                state = None
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            out.append(code[i:i + 2])
+            i += 2
+            continue
+        out.append(ch)
+        if ch == state:
+            state = None
+        i += 1
+    return "".join(out)
+
+
 def strip_strings_and_comments(line: str) -> str:
     return strip_strings(strip_comment(line))
+
+
+def strip_c_family(code: str) -> str:
+    """剥 C/C++/C# 的 //、/* */ 注释与普通/verbatim/字符字面量，保留换行与列宽。"""
+    out = []
+    i, n = 0, len(code)
+    while i < n:
+        ch = code[i]
+        nxt = code[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            out.extend("  ")
+            i += 2
+            while i < n and code[i] != "\n":
+                out.append(" ")
+                i += 1
+        elif ch == "/" and nxt == "*":
+            out.extend("  ")
+            i += 2
+            while i < n:
+                if code[i] == "*" and i + 1 < n and code[i + 1] == "/":
+                    out.extend("  ")
+                    i += 2
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch in "@$" and nxt in "@$" and i + 2 < n and code[i + 2] == '"':
+            out.extend("   ")
+            i += 3
+            while i < n:
+                if code[i] == '"' and i + 1 < n and code[i + 1] == '"':
+                    out.extend("  ")
+                    i += 2
+                    continue
+                if code[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch == "@" and nxt == '"':
+            out.extend("  ")
+            i += 2
+            while i < n:
+                if code[i] == '"' and i + 1 < n and code[i + 1] == '"':
+                    out.extend("  ")
+                    i += 2
+                    continue
+                if code[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch == '"':
+            out.append(" ")
+            i += 1
+            while i < n:
+                if code[i] == "\\" and i + 1 < n:
+                    out.append(" ")
+                    out.append("\n" if code[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                if code[i] == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch == "'":
+            out.append(" ")
+            i += 1
+            while i < n:
+                if code[i] == "\\" and i + 1 < n:
+                    out.append(" ")
+                    out.append("\n" if code[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                if code[i] == "'":
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
 
 
 @dataclass
@@ -367,7 +522,7 @@ class ApiIndex:
 
 
 class Allowlist:
-    """每行: rule|token|说明（# 开头为注释）。token 可带 @file 前缀限定。"""
+    """每行: rule|精确token@文件名.md|理由（# 开头为注释，含 ## 分组注释行）。强制 @文件名 限定，无 @file 条目不生效。"""
 
     def __init__(self, path: str):
         self.entries: dict = {}
@@ -387,16 +542,11 @@ class Allowlist:
                 self.entries[f"{rule}|{token}"] = reason
 
     def allows(self, rule: str, token: str, filename: str = "") -> bool:
-        if f"{rule}|{token}" in self.entries:
-            return True
-        if f"{rule}|{token}@{filename}" in self.entries:
-            return True
-        # 成员级条目允许只写成员名：`Node.foo` 也能命中 `unknown_member|foo`
-        if rule == "unknown_member" and "." in token:
-            base = token.rsplit(".", 1)[-1]
-            if f"{rule}|{base}" in self.entries:
-                return True
-        return False
+        # 纪律强制在代码层生效：只认精确到当前文件的 rule|token@filename 键；
+        # 省略 @file 的全局条目即使存在也不放行，空文件名不匹配任何条目。
+        if not filename:
+            return False
+        return f"{rule}|{token}@{filename}" in self.entries
 
 
 # --------------------------------------------------------------------------- #
@@ -464,6 +614,7 @@ class Scope:
     enums: set = field(default_factory=set)
     enum_members: set = field(default_factory=set)
     funcs: set = field(default_factory=set)
+    signals: set = field(default_factory=set)
     declared: set = field(default_factory=set)
 
 
@@ -479,17 +630,20 @@ FOR_RE = re.compile(r"^\s*for\s+([A-Za-z_]\w*)\s+in\b", re.M)
 def build_scope(code_blocks) -> Scope:
     sc = Scope()
     for _, code, _ in code_blocks:
-        for m in CLASS_RE.finditer(code):
+        clean = strip_code(code)
+        for m in CLASS_RE.finditer(clean):
             sc.classes.add(m.group(1))
-        for m in ENUM_RE.finditer(code):
+        for m in ENUM_RE.finditer(clean):
             sc.enums.add(m.group(1))
             for member in m.group(2).split(","):
-                member = member.split("#")[0].strip()
-                if member:
+                member = member.split("#")[0].split("=")[0].strip()
+                if member and re.match(r"^[A-Za-z_]\w*$", member):
                     sc.enum_members.add(member)
-        for m in FUNC_RE.finditer(code):
+        for m in FUNC_RE.finditer(clean):
             sc.funcs.add(m.group(1))
-        for m in FUNC_FULL_RE.finditer(code):
+        for m in re.finditer(r"^[ \t]*signal[ \t]+([A-Za-z_]\w*)", clean, re.M):
+            sc.signals.add(m.group(1))
+        for m in FUNC_FULL_RE.finditer(clean):
             sc.funcs.add(m.group(1))
             for raw_param in m.group(2).split(","):
                 raw_param = raw_param.split("=")[0]
@@ -497,7 +651,7 @@ def build_scope(code_blocks) -> Scope:
                 if part and re.match(r"^[A-Za-z_]\w*$", part):
                     sc.declared.add(part)
         for rx in (VAR_RE, CONST_RE, FOR_RE):
-            for m in rx.finditer(code):
+            for m in rx.finditer(clean):
                 sc.declared.add(m.group(1))
     return sc
 
@@ -505,105 +659,351 @@ def build_scope(code_blocks) -> Scope:
 # --------------------------------------------------------------------------- #
 # 规则一：结构
 # --------------------------------------------------------------------------- #
-def check_local_links(book: Book, filename: str, text: str, base_dir: str = ""):
-    """校验一个文件里的内部链接目标是否存在（外部 http(s) 链接跳过）。
+def git_tracked_files():
+    """返回 git 跟踪文件的仓库相对 POSIX 路径集合；git 不可用时返回 None。"""
+    try:
+        p = subprocess.run(
+            ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, timeout=30
+        )
+        if p.returncode != 0:
+            return None
+        out = set()
+        for part in p.stdout.split(b"\0"):
+            if part:
+                out.add(part.decode("utf-8").replace("\\", "/"))
+        return out
+    except Exception:
+        return None
 
-    注意：必须先去掉代码围栏再扫链接——否则 GDScript 的数组类型转换
-    `float[MAX_STEPS](0.125)` 会被当成 markdown 链接 `[MAX_STEPS](0.125)`。
+
+MD_LINK_RE = re.compile(
+    r"\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+['\"][^'\"]*['\"])?\s*\)"
+)
+AUTOLINK_RE = re.compile(
+    r"<([A-Za-z0-9_./-]+\.(?:md|markdown|html|png|jpg|jpeg|svg|gif|webp)(?:#[^<>\s]*)?)>",
+    re.I,
+)
+
+
+def _resolve_local_target(rel_base: str, target: str):
+    """把链接目标解析成仓库相对 POSIX 路径；外部链接或纯锚点返回 None。"""
+    target = target.strip()
+    if target.startswith(("http://", "https://", "#", "mailto:", "tel:", "data:", "//")):
+        return None
+    path = urllib.parse.unquote(target.split("#")[0].split("?")[0]).strip()
+    if not path:
+        return None
+    if path.startswith("/"):
+        rel_t = posixpath.normpath(path.lstrip("/"))
+    else:
+        rel_dir = posixpath.dirname(rel_base)
+        rel_t = posixpath.normpath(posixpath.join(rel_dir, path)) if rel_dir else posixpath.normpath(path)
+    if rel_t.startswith("../"):
+        return rel_t
+    return rel_t
+
+
+def check_local_links(book: Book, filename: str, text: str, base_dir: str = "", tracked=None):
+    """校验内部链接目标是否存在于受控文件集合（默认 git ls-files）中。
+
+    先去掉代码围栏与行内代码，避免 GDScript 数组转换或示例 Markdown 被当成链接。
+    `filename` 应为仓库相对路径（或配合 `base_dir`），如 `articles/01-xxx.md`。
     """
-    rel_base = os.path.join(base_dir, filename) if base_dir else filename
-    prose = strip_fenced(text)
-    for m in LINK_RE.finditer(prose):
-        target = m.group(1)
-        if target.startswith(("http://", "https://", "#", "mailto:", "tel:")):
+    if base_dir:
+        rel_base = posixpath.normpath(base_dir.rstrip("/") + "/" + filename)
+    else:
+        rel_base = filename.replace("\\", "/")
+    if tracked is None:
+        tracked = git_tracked_files()
+    dirs = set()
+    if tracked is not None:
+        for f in tracked:
+            d = posixpath.dirname(f)
+            while d:
+                dirs.add(d)
+                d = posixpath.dirname(d)
+
+    prose = re.sub(r"`[^`\n]*`", "", strip_fenced(text))
+    matches = []
+    md_spans = []
+    for m in MD_LINK_RE.finditer(prose):
+        target = m.group(1) if m.group(1) is not None else m.group(2)
+        matches.append((m.start(), target))
+        md_spans.append((m.start(), m.end()))
+    for m in AUTOLINK_RE.finditer(prose):
+        if any(s <= m.start() and m.end() <= e for s, e in md_spans):
             continue
-        path = target.split("#")[0].split("?")[0]
-        if not path:
+        matches.append((m.start(), m.group(1)))
+    matches.sort(key=lambda x: x[0])
+
+    for pos, target in matches:
+        if not target:
             continue
-        if path.startswith("/"):
-            resolved = os.path.join(ROOT, path.lstrip("/").replace("/", os.sep))
+        rel_t = _resolve_local_target(rel_base, target)
+        if rel_t is None:
+            continue
+        if tracked is not None:
+            key = rel_t.rstrip("/")
+            ok = rel_t in tracked or key in dirs or rel_t == "."
         else:
-            resolved = os.path.normpath(
-                os.path.join(os.path.dirname(os.path.join(ROOT, rel_base)),
-                             path.replace("/", os.sep)))
-        if not os.path.exists(resolved):
-            line_no = prose[: m.start()].count("\n") + 1
+            ok = os.path.exists(os.path.join(ROOT, rel_t.replace("/", os.sep)))
+        if not ok:
+            line_no = prose[:pos].count("\n") + 1
             book.add("structure", "error", filename, line_no,
-                     f"内部链接目标不存在：{target}")
+                     f"内部链接目标不存在或未纳入 git 跟踪：{target}")
+
+
+def parse_sidebar(sidebar_text: str):
+    """解析 _sidebar.md，返回 (有序文章文件名列表, [(组标题, [文件名...])...])。"""
+    files = []
+    groups = []
+    for ln in sidebar_text.split("\n"):
+        mg = re.match(r"^\s*\*\s+\*\*([^*]+)\*\*\s*$", ln)
+        if mg:
+            groups.append((mg.group(1).strip(), []))
+            continue
+        ml = re.search(r"\]\(\s*(?:/)?(articles/[^)\s#]+)", ln)
+        if ml:
+            fn = ml.group(1).split("/")[-1]
+            files.append(fn)
+            if groups:
+                groups[-1][1].append(fn)
+    return files, groups
+
+
+def _table_pipe_count(s: str) -> int:
+    """统计表格行分隔竖线：忽略行内代码 `` `a|b` `` 与反斜杠转义 `\\|` 内的竖线。"""
+    s2 = re.sub(r"`[^`]*`", lambda m: " " * len(m.group(0)), s)
+    s2 = re.sub(r"\\\|", "  ", s2)
+    return s2.count("|")
+
+
+def check_table_columns(book: Book, name: str, text: str):
+    lines = strip_fenced(text).split("\n")
+    block = []
+    for idx, ln in enumerate(lines, 1):
+        s = ln.strip()
+        if s.startswith("|") and s.endswith("|") and _table_pipe_count(s) >= 2:
+            block.append((idx, _table_pipe_count(s)))
+        else:
+            if len(block) >= 2:
+                counts = {c for _, c in block}
+                if len(counts) > 1:
+                    bad = [i for i, c in block if c != block[0][1]]
+                    book.add("structure", "error", name, bad[0],
+                             f"表格列数不一致：期望 {block[0][1] - 1} 列，"
+                             f"第 {bad[0]} 行起有 {len(bad)} 行列数不同")
+            block = []
+    if len(block) >= 2:
+        counts = {c for _, c in block}
+        if len(counts) > 1:
+            bad = [i for i, c in block if c != block[0][1]]
+            book.add("structure", "error", name, bad[0],
+                     f"表格列数不一致：期望 {block[0][1] - 1} 列，"
+                     f"第 {bad[0]} 行起有 {len(bad)} 行列数不同")
+
+
+def check_article_h1_headings(book: Book, name: str, text: str):
+    prose_lines = strip_fenced(text).split("\n")
+    h1s = [(i, l) for i, l in enumerate(prose_lines, 1) if re.match(r"^#\s+\S", l)]
+    if len(h1s) != 1:
+        line0 = h1s[0][0] if h1s else 1
+        book.add("structure", "error", name, line0,
+                 f"一级标题（H1）应恰好 1 个，实际 {len(h1s)} 个")
+    if h1s:
+        ln_no, h1 = h1s[0]
+        mnum = re.match(r"^(\d+)-", name)
+        if mnum:
+            mh = re.match(r"^# 第 (\d+) 篇：\S", h1)
+            if not mh:
+                book.add("structure", "error", name, ln_no,
+                         f"编号文章 H1 应为「# 第 N 篇：标题」，实际为：{h1[:40]}")
+            elif int(mh.group(1)) != int(mnum.group(1)):
+                book.add("structure", "error", name, ln_no,
+                         f"H1 篇号 {mh.group(1)} 与文件名编号 {mnum.group(1)} 不一致")
+        elif name.startswith("appendix-"):
+            if not re.match(r"^# 附录 [A-D](?:[：\s]|$)", h1):
+                book.add("structure", "error", name, ln_no,
+                         f"附录 H1 应为「# 附录 X：标题」，实际为：{h1[:40]}")
+
+    prev_lvl = 0
+    for i, l in enumerate(prose_lines, 1):
+        m = re.match(r"^(#{1,6})\s+\S", l)
+        if m:
+            lvl = len(m.group(1))
+            if prev_lvl and lvl > prev_lvl + 1:
+                book.add("structure", "error", name, i,
+                         f"标题层级跳级：H{prev_lvl} 直接跳到 H{lvl}")
+            prev_lvl = lvl
+
+
+def check_front_matter(book: Book, name: str, text: str):
+    if name.startswith("appendix-"):
+        return
+    head = "\n".join(strip_fenced(text).split("\n")[:40])
+    if "本章导读" not in head:
+        book.add("structure", "error", name, 1, "篇首 40 行内缺少「本章导读」")
+    if "本卷定位" not in head:
+        book.add("structure", "error", name, 1, "篇首 40 行内缺少「本卷定位」")
+    m_pre = re.search(r"\*\*前置知识\*\*[ \t]*[:：][ \t]*([^\n]*)", head)
+    if not m_pre or not m_pre.group(1).strip(" >*\t"):
+        book.add("structure", "error", name, 1, "篇首缺少「前置知识」或内容为空")
+    m_diff = re.search(r"\*\*难度(?:等级)?\*\*[ \t]*[:：][ \t]*([^\n]*)", head)
+    if not m_diff or not m_diff.group(1).strip(" >*\t"):
+        book.add("structure", "error", name, 1, "篇首缺少「难度」或内容为空")
+
+
+def _extract_nav_url(text: str, label: str) -> list:
+    urls = []
+    pat = re.compile(
+        r"\*\*" + re.escape(label) + r"\*\*\s*[:：]\s*\[[^\]]*\]\(\s*(?:<([^>]+)>|([^)\s]+))"
+    )
+    for m in pat.finditer(text):
+        urls.append(m.group(1) if m.group(1) is not None else m.group(2))
+    return urls
+
+
+def check_prev_next(book: Book, name: str, text: str, sidebar_files: list):
+    if name not in sidebar_files or not sidebar_files:
+        return
+    pos = sidebar_files.index(name)
+    exp_prev = sidebar_files[pos - 1] if pos > 0 else None
+    exp_next = sidebar_files[pos + 1] if pos + 1 < len(sidebar_files) else None
+
+    for label, exp in (("上一篇", exp_prev), ("下一篇", exp_next)):
+        raw_cnt = len(re.findall(r"\*\*" + label + r"\*\*", text))
+        exp_cnt = 1 if exp else 0
+        if raw_cnt != exp_cnt:
+            book.add("structure", "error", name, 1,
+                     f"「{label}」导航标记应出现 {exp_cnt} 次，实际 {raw_cnt} 次")
+        urls = _extract_nav_url(text, label)
+        if exp:
+            exp_rel = "articles/" + exp
+            got_rel = _resolve_local_target("articles/" + name, urls[0]) if len(urls) == 1 else None
+            if got_rel != exp_rel:
+                book.add("structure", "error", name, 1,
+                         f"「{label}」链接目标与 _sidebar 阅读顺序不一致：期望 {exp}，实际 {urls}")
+
+
+def check_tail_sections(book: Book, name: str, text: str):
+    if name.startswith("appendix-"):
+        return
+    tail = "\n".join(strip_fenced(text).split("\n")[-300:])
+    if not re.search(r"^#{2,4}\s+.*延伸阅读", tail, re.M):
+        book.add("structure", "error", name, 1, "篇末缺少「延伸阅读」小节标题")
+    if "Godot 版本" not in tail:
+        book.add("structure", "error", name, 1, "篇末缺少「Godot 版本」尾注")
+
+
+def check_prereq_refs(book: Book, name: str, text: str, h1_by_num: dict):
+    """校验非附录篇目前置知识里的「第 N 篇/章」引用：
+       - 首处文章引用必须用「第 N 篇」，不能用「第 N 章」；
+         其后指向该文内部小节的「第 X 章 / X.Y 节」允许保留；
+       - 篇号必须存在于 1～72；
+       - 「第 N 篇《标题》」中的书名号标题须是目标 H1 标题的子串。
+    """
+    if name.startswith("appendix-") or not h1_by_num:
+        return
+    head_lines = strip_fenced(text).split("\n")[:40]
+    for ln in head_lines:
+        if "前置知识" not in ln:
+            continue
+        refs = list(re.finditer(r"第\s*(\d+)\s*(篇|章)", ln))
+        if not refs:
+            continue
+        if refs[0].group(2) == "章":
+            book.add("structure", "error", name, 1,
+                     f"前置知识首处文章引用应写「第 N 篇」而非「第 N 章」：{refs[0].group(0)}")
+        for m in refs:
+            if m.group(2) != "篇":
+                continue
+            num = int(m.group(1))
+            if num not in h1_by_num:
+                book.add("structure", "error", name, 1,
+                         f"前置知识引用了不存在的篇号「第 {num} 篇」")
+                continue
+            after = ln[m.end():]
+            mt = re.match(r"\s*《([^》]+)》", after)
+            if mt:
+                title = mt.group(1)
+                if title not in h1_by_num[num]:
+                    book.add("structure", "error", name, 1,
+                             f"前置知识书名号标题《{title}》与第 {num} 篇真实标题"
+                             f"「{h1_by_num[num]}」不符")
+
+
+BASELINE_STALE_RE = re.compile(
+    r"(?:本书|本文|全书|版本)?基线(?:是|为|：)\s*(?:Godot\s*)?4\.3\b"
+)
+LATEST_STALE_RE = re.compile(r"4\.7\.2\s*(?:为|是)\s*(?:当前)?最新稳定版")
+
+
+def check_baseline_consistency(book: Book, name: str, text: str):
+    """拦截过时的 4.3 基线声明与把 4.7.2 误称为当前最新稳定版的表述（正文去围栏后检查）。"""
+    prose = strip_fenced(text)
+    for m in BASELINE_STALE_RE.finditer(prose):
+        book.add("structure", "error", name, prose[:m.start()].count("\n") + 1,
+                 f"残留过时的 4.3 基线声明：{m.group(0)}（全书固定基线为 Godot 4.7.2）")
+    for m in LATEST_STALE_RE.finditer(prose):
+        book.add("structure", "error", name, prose[:m.start()].count("\n") + 1,
+                 f"过时最新版表述：{m.group(0)}（截至 2026-12 官方最新稳定版为 Godot 4.8，本书固定基线为 4.7.2）")
+
+
+ROOT_LINK_FILES = ("README.md", "_cover.md", "_sidebar.md", "CONTRIBUTING.md", "index.html")
 
 
 def rule_structure(book: Book, articles):
-    # 根目录文件（README / 封面 / 首页）的内部链接也要校验——
-    # 它们同样会发布出去，死链不会被「文章级」检查发现。
-    for root_file in ("README.md", "_cover.md", "index.html"):
+    tracked = git_tracked_files()
+    for root_file in ROOT_LINK_FILES:
         path = os.path.join(ROOT, root_file)
-        if not os.path.exists(path):
-            continue
-        text = io.open(path, encoding="utf-8", newline="").read()
-        check_local_links(book, root_file, text)
+        if os.path.exists(path):
+            content = io.open(path, encoding="utf-8", newline="").read()
+            check_local_links(book, root_file, content, tracked=tracked)
+            if root_file in ("README.md", "_cover.md"):
+                check_baseline_consistency(book, root_file, content)
+            cr_count = content.count("\r")
+            if cr_count:
+                book.add("structure", "error", root_file, 1,
+                         f"文件含 {cr_count} 处 CR 行尾字符（项目由 .gitattributes eol=lf 统一要求 LF 行尾）")
+
+    sb_files, _ = parse_sidebar(io.open(os.path.join(ROOT, "_sidebar.md"), encoding="utf-8").read()) \
+        if os.path.exists(os.path.join(ROOT, "_sidebar.md")) else ([], [])
+    art_names = [n for n, _ in articles]
+    h1_by_num = {}
+    for _n, _t in articles:
+        for _l in _t.split("\n"):
+            _m = re.match(r"# 第 (\d+) 篇：(.*)", _l)
+            if _m:
+                h1_by_num[int(_m.group(1))] = _m.group(2)
+                break
+    if sb_files and (len(sb_files) != len(set(sb_files)) or set(sb_files) != set(art_names)):
+        book.add("structure", "error", "_sidebar.md", 1,
+                 "_sidebar.md 收录的文章文件集合与实际 articles/ 文件不一致或有重复")
 
     for name, text in articles:
-        # 1) 围栏闭合：所有 ``` 标记的总数必须是偶数，且逐行走一遍确认能配平
         markers = len(re.findall(r"^```", text, re.M))
         if markers % 2:
             book.add("structure", "error", name, 1,
                      f"代码围栏不闭合：` ``` ` 标记 {markers} 个（奇数）")
         else:
             inside = False
-            for idx, ln in enumerate(text.split("\n"), 1):
+            for ln in text.split("\n"):
                 if re.match(r"^```", ln.rstrip("\r")):
                     inside = not inside
             if inside:
                 book.add("structure", "error", name, 1,
                          "代码围栏不闭合：存在未闭合的 ``` 起始标记")
-        # 表格列数一致
-        lines = text.split("\n")
-        block = []
-        for idx, ln in enumerate(lines, 1):
-            s = ln.strip()
-            if s.startswith("|") and s.endswith("|") and s.count("|") >= 2:
-                block.append((idx, s.count("|")))
-            else:
-                if len(block) >= 2:
-                    counts = {c for _, c in block}
-                    if len(counts) > 1:
-                        bad = [i for i, c in block if c != block[0][1]]
-                        book.add("structure", "error", name, bad[0],
-                                 f"表格列数不一致：期望 {block[0][1]-1} 列，"
-                                 f"第 {bad[0]} 行起有 {len(bad)} 行列数不同")
-                block = []
-        # 内部链接
-        check_local_links(book, name, text)
-        # 行尾
-        #   仓库里存的是 **LF**（git 在 core.autocrlf=true 下入库时规范化），
-        #   Windows 工作区检出时才是 CRLF。所以：
-        #     · 「混用」在任何平台都是错 → error
-        #     · 「必须 CRLF」只是 **Windows 工作区约定** → 仅在 Windows 上查
-        #   否则 Linux CI 检出的全是 LF，会把每个文件都误判成错。
-        crlf = text.count("\r\n")
-        lone_lf = text.count("\n") - crlf
-        lone_cr = text.count("\r") - crlf
-        if lone_cr:
+        check_table_columns(book, name, text)
+        check_local_links(book, "articles/" + name, text, tracked=tracked)
+        if text.count("\r"):
             book.add("structure", "error", name, 1,
-                     f"存在单独的 CR（老 Mac 换行），共 {lone_cr} 处")
-        elif crlf and lone_lf:
-            book.add("structure", "error", name, 1,
-                     f"行尾混用：CRLF {crlf} 处、LF {lone_lf} 处")
-        elif REQUIRE_CRLF and lone_lf:
-            book.add("structure", "error", name, 1,
-                     f"文件未使用 CRLF 行尾（Windows 工作区约定，仓库内仍是 LF）"
-                     f"：有 {lone_lf} 处 LF")
-        # 篇末四件套（取最后 300 行；附录本来就以清单结尾，不要求篇末导航）
-        if not name.startswith("appendix-"):
-            tail = "\n".join(text.split("\n")[-300:])
-            for req in ("延伸阅读", "上一篇", "下一篇"):
-                # 第 01 篇是第一篇，没有「上一篇」是正常的
-                if req == "上一篇" and name.startswith("01-"):
-                    continue
-                if req not in tail:
-                    book.add("structure", "error", name, 1, f"篇末缺少「{req}」块")
-            if "Godot 版本" not in tail:
-                book.add("structure", "error", name, 1, "篇末缺少「Godot 版本」尾注")
+                     f"文件含 {text.count(chr(13))} 处 CR 行尾字符（统一要求 LF 行尾）")
+        check_article_h1_headings(book, name, text)
+        check_front_matter(book, name, text)
+        check_prereq_refs(book, name, text, h1_by_num)
+        check_baseline_consistency(book, name, text)
+        check_prev_next(book, name, text, sb_files)
+        check_tail_sections(book, name, text)
 
 
 # --------------------------------------------------------------------------- #
@@ -615,72 +1015,241 @@ class ApiChecker:
         self.allow = allow
         self.book = book
         self.user_classes: set = set()
-        self.scene_names: set = set()
-        self.user_funcs: set = set()
+        self.custom_classes: dict = {}
+        self.cpp_custom_names: set = set()
+        self._cs_method_cache: dict = {}
 
-    # -- 全书预扫描 -------------------------------------------------------- #
+    # -- 全书预扫描（只收真实代码里的 class_name 与自定义类成员表） ----------- #
     def prepass(self, articles):
+        self.custom_classes = {}
+        extra_custom_names = set()
+        cpp_custom_names = set()
         for _, text in articles:
-            for m in re.finditer(r"\bclass_name\s+([A-Z][A-Za-z0-9]*)", text):
-                self.user_classes.add(m.group(1))
-            for m in re.finditer(r"\bclass\s+([A-Z][A-Za-z0-9]*)", text):
-                self.user_classes.add(m.group(1))
-        # 全书出现过的自定义函数/信号名（不是引擎 API 的）——这些不是「不存在的 API」
-        engine_names = set()
-        for cls in self.ix.classes.values():
-            engine_names.update(cls.get("m", "").split())
-            engine_names.update(cls.get("s", "").split())
-        engine_names.update(self.ix.global_members)
-        for _, text in articles:
-            for m in re.finditer(r"^\s*(?:@\w+\s+)*(?:static\s+)?func\s+([A-Za-z_]\w*)",
-                                 text, re.M):
-                if m.group(1) not in engine_names:
-                    self.user_funcs.add(m.group(1))
-            for m in re.finditer(r"^\s*signal\s+([A-Za-z_]\w*)", text, re.M):
-                if m.group(1) not in engine_names:
-                    self.user_funcs.add(m.group(1))
-
-    def file_scene_names(self, text: str) -> set:
-        """本文件里出现在**引号字符串**中的 PascalCase 词（场景节点名、文件基名等）。
-
-        必须按文件作用域取：若做成全局，某个文件里 `get_node("RenderingServer")`
-        就会让全书所有 `RenderingServer.xxx` 的正文检查失效——门禁会被悄悄削弱。
-        """
-        out = set()
-        for m in re.finditer(r"\"([^\"\n]*)\"|'([^'\n]*)'", text):
-            raw = m.group(1) if m.group(1) is not None else m.group(2)
-            for tok in re.findall(r"\b([A-Z][A-Za-z0-9]+)\b", raw or ""):
-                out.add(tok)
-        return out
+            for lang, code, _ in split_blocks(text):
+                if lang == "gdscript":
+                    clean = strip_code(code)
+                    m_cn = re.search(r"^class_name\s+([A-Za-z_]\w*)", clean, re.M)
+                    if not m_cn:
+                        continue
+                    cname = m_cn.group(1)
+                    extra_custom_names.add(cname)
+                    m_ex = re.search(r"^extends\s+([A-Za-z_]\w*)", clean, re.M)
+                    base = m_ex.group(1) if m_ex else "RefCounted"
+                    members = set()
+                    for raw in clean.split("\n"):
+                        if not raw.strip() or raw[0] in " \t":
+                            continue
+                        st = raw.strip()
+                        while st.startswith("@"):
+                            s2 = re.sub(r"^@\w+(?:\([^)]*\))?\s*", "", st, count=1)
+                            if s2 == st:
+                                break
+                            st = s2
+                        for pat in (
+                            r"^(?:static\s+)?func\s+([A-Za-z_]\w*)",
+                            r"^(?:var|const)\s+([A-Za-z_]\w*)",
+                            r"^signal\s+([A-Za-z_]\w*)",
+                            r"^class\s+([A-Za-z_]\w*)",
+                            r"^enum\s+([A-Za-z_]\w*)",
+                        ):
+                            mm = re.match(pat, st)
+                            if mm:
+                                members.add(mm.group(1))
+                    for em in ENUM_RE.finditer(clean):
+                        for part in em.group(2).split(","):
+                            part = part.split("=")[0].split("#")[0].strip()
+                            if re.match(r"^[A-Za-z_]\w*$", part):
+                                members.add(part)
+                    if cname in self.custom_classes:
+                        self.custom_classes[cname]["members"].update(members)
+                        if m_ex:
+                            self.custom_classes[cname]["base"] = base
+                    else:
+                        self.custom_classes[cname] = {"base": base, "members": members}
+                elif lang == "cpp":
+                    clean_cpp = strip_c_family(code)
+                    for m in re.finditer(r"\bGDCLASS\(\s*([A-Za-z_]\w*)", clean_cpp):
+                        cpp_custom_names.add(m.group(1))
+                    for m in re.finditer(r"\bclass\s+([A-Z][A-Za-z0-9_]*)\s*(?::[^\{;]+)?\{", clean_cpp):
+                        cpp_custom_names.add(m.group(1))
+                    for m in re.finditer(r"\bstruct\s+([A-Z][A-Za-z0-9_]*)\s*\{", clean_cpp):
+                        cpp_custom_names.add(m.group(1))
+        self.cpp_custom_names = cpp_custom_names
+        self.user_classes = set(self.custom_classes.keys()) | extra_custom_names | cpp_custom_names
 
     def report(self, rule, name, line, message, token):
         if self.allow.allows(rule, token, name):
             return
         self.book.add(rule, "error", name, line, message, token)
 
-    # -- GDScript ----------------------------------------------------------- #
+    # -- 自定义类成员查询 ---------------------------------------------------- #
+    def has_custom_member(self, cls: str, attr: str, extra_allowed=None, _depth: int = 0) -> bool:
+        if _depth > 20:
+            return False
+        extra = extra_allowed or set()
+        info = self.custom_classes.get(cls)
+        if info is None:
+            return self.ix.has_member(cls, attr)
+        if attr in info["members"] or attr in extra:
+            return True
+        base = info.get("base") or "RefCounted"
+        if base in self.custom_classes:
+            return self.has_custom_member(base, attr, extra, _depth + 1)
+        return self.ix.has_member(base, attr)
+
+    def has_member_any(self, cls: str, attr: str, extra_allowed=None) -> bool:
+        if cls in self.custom_classes:
+            return self.has_custom_member(cls, attr, extra_allowed)
+        if self.ix.has_class(cls):
+            return self.ix.has_member(cls, attr)
+        return True  # 未在书内定义的非引擎类型：不做无依据成员判定
+
+    def _put_type_dict(self, out: dict, var: str, cls: str, local_classes: set):
+        if cls in local_classes or cls in BUILTIN_TYPE_NAMES:
+            return
+        if cls in self.custom_classes:
+            out[var] = cls
+            return
+        if self.ix.has_class(cls) and "Object" in self.ix.chain(cls):
+            out[var] = cls
+
+    # -- 变量类型作用域跟踪 -------------------------------------------------- #
+    @staticmethod
+    def compute_inner_class_flags(raw_lines) -> list:
+        flags = []
+        inner_stack = []
+        for raw in raw_lines:
+            clean = strip_strings_and_comments(raw)
+            s = clean.strip()
+            ind = len(raw) - len(raw.lstrip(" \t"))
+            if s:
+                while inner_stack and ind <= inner_stack[-1]:
+                    inner_stack.pop()
+            flags.append(bool(inner_stack))
+            if s and re.match(r"^class\s+[A-Za-z_]\w*\b", s):
+                inner_stack.append(ind)
+        return flags
+
+    def infer_var_types_by_line(self, code, local_classes):
+        raw_lines = code.split("\n")
+        clean_lines = strip_code(code).split("\n")
+        snapshots = []
+        stack = [(-1, {})]
+
+        def merged_now():
+            merged = {}
+            for _, d in stack:
+                merged.update(d)
+            return merged
+
+        for raw, clean in zip(raw_lines, clean_lines):
+            s = clean.strip()
+            ind = len(raw) - len(raw.lstrip(" \t"))
+            if not s:
+                snapshots.append(merged_now())
+                continue
+            while len(stack) > 1 and ind <= stack[-1][0]:
+                stack.pop()
+            snapshots.append(merged_now())
+
+            decl_s = s
+            while decl_s.startswith("@"):
+                nxt = re.sub(r"^@\w+(?:\([^)]*\))?\s*", "", decl_s, count=1)
+                if nxt == decl_s:
+                    break
+                decl_s = nxt
+            m_decl = re.match(r"^(?:var|const)\s+([A-Za-z_]\w*)\s*(.*)$", decl_s)
+            if m_decl:
+                vname, rest = m_decl.group(1), m_decl.group(2)
+                tp = None
+                tm = re.match(r":(?!=)\s*([A-Za-z_]\w*)", rest)
+                if tm:
+                    tp = tm.group(1)
+                if not tp:
+                    nm = re.search(r"\b([A-Z][A-Za-z0-9]*)\s*\.\s*new\s*\(", rest)
+                    if nm:
+                        tp = nm.group(1)
+                if not tp:
+                    am = re.search(r"\bas\s+([A-Z][A-Za-z0-9]*)\b", rest)
+                    if am:
+                        tp = am.group(1)
+                if tp:
+                    self._put_type_dict(stack[-1][1], vname, tp, local_classes)
+
+            is_opener = bool(re.match(
+                r"^(?:if|elif|else|for|while|match|func|static\s+func|class)\b.*:\s*$", s))
+            if is_opener:
+                scope_dict = {}
+                if re.match(r"^(?:static\s+)?func\b", s):
+                    fm = re.search(r"\bfunc\s+[A-Za-z_]\w*\s*\(([^)]*)\)", s)
+                    if fm:
+                        for part in fm.group(1).split(","):
+                            pm = re.match(r"\s*([A-Za-z_]\w*)\s*:\s*([A-Za-z_]\w*)", part)
+                            if pm:
+                                self._put_type_dict(scope_dict, pm.group(1), pm.group(2), local_classes)
+                stack.append((ind, scope_dict))
+        return snapshots
+
+    def infer_var_types(self, code, local_classes):
+        snaps = self.infer_var_types_by_line(code, local_classes)
+        return snaps[-1] if snaps else {}
+
+    # -- GDScript ------------------------------------------------------------ #
     def check_gdscript(self, name, code, start_line, scope: Scope):
         local_classes = set(scope.classes)
         local_funcs = set(scope.funcs)
         local_enums = set(scope.enums)
         declared = set(scope.declared)
+        clean_token_lines = strip_code(code).split("\n")
         extends = None
-        for raw in code.split("\n"):
-            line = strip_comment(raw).strip()
-            m = re.match(r"^extends\s+([A-Za-z_]\w*)", line)
+        for clean_l in clean_token_lines:
+            m = re.match(r"^extends\s+([A-Za-z_]\w*)", clean_l)
             if m:
                 extends = m.group(1)
                 break
-        var_types = self.infer_var_types(code, local_classes)
-        self.check_assignment_types(name, code, start_line, var_types,
-                                    extends, local_classes)
 
-        for offset, raw in enumerate(code.split("\n")):
+        raw_lines = code.split("\n")
+        clean_block = strip_code(code)
+        own_members = set()
+        for l in clean_block.split("\n"):
+            if not l.strip() or l[0] in " \t":
+                continue
+            ls = l.strip()
+            while ls.startswith("@"):
+                nxt = re.sub(r"^@\w+(?:\([^)]*\))?\s*", "", ls, count=1)
+                if nxt == ls:
+                    break
+                ls = nxt
+            om = re.match(r"^(?:var|const|signal|func|enum)\s+(?:static\s+)?([A-Za-z_]\w*)", ls)
+            if om:
+                own_members.add(om.group(1))
+        own_members |= local_funcs | scope.signals
+        line_types = self.infer_var_types_by_line(code, local_classes)
+        inner_flags = self.compute_inner_class_flags(clean_token_lines)
+        self.check_assignment_types(name, code, start_line, line_types,
+                                    extends, local_classes)
+        custom_extra = local_funcs | scope.signals | declared
+        builtin_type_names = BUILTIN_TYPE_NAMES | {
+            "String", "Array", "Dictionary", "Variant", "NodePath", "StringName",
+        }
+
+        def check_type_name(tn, line_no):
+            if (tn in builtin_type_names or tn in local_classes or tn in local_enums
+                    or tn in self.user_classes or tn in ("void", "bool", "int", "float")):
+                return
+            if not self.ix.has_class(tn):
+                self.report("unknown_class", name, line_no,
+                            f"类型标注 `{tn}`：{self.ix.version} 官方类参考与书内自定义类中都不存在",
+                            f"type:{tn}")
+
+        for offset in range(len(clean_token_lines)):
             line_no = start_line + 1 + offset
-            line = strip_strings_and_comments(raw)
+            line = clean_token_lines[offset]
             if not line.strip():
                 continue
-            # extends
+            in_inner = inner_flags[offset]
+
+            # extends（包含内层类 extends 的类存在性检查）
             m = re.search(r"\bextends\s+([A-Za-z_]\w*)", line)
             if m:
                 cls = m.group(1)
@@ -689,118 +1258,143 @@ class ApiChecker:
                     self.report("unknown_class", name, line_no,
                                 f"`extends {cls}`：{self.ix.version} 官方类参考中没有这个类",
                                 f"extends:{cls}")
+
             # class_name 撞引擎类
             m = re.search(r"\bclass_name\s+([A-Za-z_]\w*)", line)
             if m and self.ix.has_class(m.group(1)):
                 self.report("shadowed_class", name, line_no,
                             f"`class_name {m.group(1)}` 与引擎类同名，会遮蔽引擎 API",
                             m.group(1))
+
+            # .empty() 在 Godot 4 已全面改名 is_empty()（0 个类有 empty 方法）
+            if re.search(r"\.empty\s*\(", line):
+                self.report("unknown_member", name, line_no,
+                            "`.empty()` 在 Godot 4 已移除，数组/字典/字符串请用 `is_empty()`",
+                            "Variant.empty")
+
+            # 类型标注类存在性
+            for tn in re.findall(r"\bvar\s+[A-Za-z_]\w*\s*:(?!=)\s*([A-Z][A-Za-z0-9]*)", line):
+                check_type_name(tn, line_no)
+            for tn in re.findall(r"\bArray\s*\[\s*([A-Z][A-Za-z0-9]*)\s*\]", line):
+                check_type_name(tn, line_no)
+            for k_tn, v_tn in re.findall(
+                    r"\bDictionary\s*\[\s*([A-Z][A-Za-z0-9]*)\s*,\s*([A-Z][A-Za-z0-9]*)\s*\]", line):
+                check_type_name(k_tn, line_no)
+                check_type_name(v_tn, line_no)
+            for fm in re.finditer(r"\bfunc\s+[A-Za-z_]\w*\s*\(", line):
+                p0 = fm.end()
+                depth, j = 1, p0
+                while j < len(line) and depth > 0:
+                    if line[j] == "(":
+                        depth += 1
+                    elif line[j] == ")":
+                        depth -= 1
+                    j += 1
+                params_str = line[p0:j - 1] if depth == 0 else line[p0:]
+                for tm in re.finditer(r":\s*(?!=)\s*([A-Z][A-Za-z0-9]*)", params_str):
+                    check_type_name(tm.group(1), line_no)
+                if depth == 0:
+                    rm = re.match(r"\s*->\s*([A-Z][A-Za-z0-9]*)", line[j:])
+                    if rm:
+                        check_type_name(rm.group(1), line_no)
+
             # 静态调用 / 常量 / 枚举：PascalCase 接收者
             for m in re.finditer(
                     r"(?<![$@\"'/.\w])([A-Z][A-Za-z0-9]*)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)",
                     line):
                 recv, attr = m.group(1), m.group(2)
+                if attr == "empty":
+                    continue
                 if recv in local_classes or recv in local_enums:
                     continue
                 if recv in BUILTIN_TYPE_NAMES:
                     continue
-                if recv in self.user_classes or recv in self.scene_names:
+                if recv in self.custom_classes:
+                    if attr == "new":
+                        continue
+                    if not self.has_custom_member(recv, attr, local_funcs | scope.signals):
+                        self.report("unknown_member", name, line_no,
+                                    f"书内自定义类 `{recv}.{attr}` 不存在对应成员",
+                                    f"{recv}.{attr}")
                     continue
-                if recv in UNITY_API:
+                if recv in self.user_classes:
                     continue
                 if not self.ix.has_class(recv):
                     self.report("unknown_class", name, line_no,
                                 f"`{recv}`：{self.ix.version} 官方类参考里没有这个类", recv)
                     continue
-                if attr in local_funcs or attr == "new":
+                if attr == "new":
                     continue
                 if not self.ix.has_member(recv, attr):
                     kind = "常量/枚举" if UPPER_CONST_RE.match(attr) else "成员"
                     self.report("unknown_member", name, line_no,
                                 f"`{recv}.{attr}`：{recv} 上没有这个{kind}",
                                 f"{recv}.{attr}")
+
             # 实例成员：已知类型的变量（self 走 extends 类）
+            var_types = line_types[offset]
             for m in re.finditer(
                     r"(?<![$@\"'/.\w])([a-z_][a-z0-9_]*)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)",
                     line):
                 var, attr = m.group(1), m.group(2)
-                cls = extends if var == "self" else var_types.get(var)
+                if attr == "empty":
+                    continue
+                if var == "self":
+                    if in_inner:
+                        continue
+                    if attr in own_members:
+                        continue
+                    cls = extends
+                else:
+                    cls = var_types.get(var)
                 if not cls or cls in local_classes:
                     continue
-                if attr in local_funcs or attr in self.user_funcs:
-                    continue
-                if attr in scope.declared:
-                    continue
-                if not self.ix.has_member(cls, attr):
+                if cls in self.custom_classes:
+                    ok = self.has_custom_member(cls, attr, custom_extra)
+                else:
+                    ok = self.ix.has_member(cls, attr)
+                if not ok:
                     self.report("unknown_member", name, line_no,
                                 f"`{var}.{attr}`：{cls} 上没有这个成员",
                                 f"{cls}.{attr}")
-            # 裸方法调用（self 方法）
-            for m in re.finditer(r"(?<![.\w])([a-z_][a-z0-9_]*)\s*\(", line):
-                fn = m.group(1)
-                if fn in local_funcs or fn in self.ix.builtins:
-                    continue
-                if fn in GDSCRIPT_KEYWORDS or fn in declared:
-                    continue
-                if fn in self.user_funcs:
-                    continue
-                if fn in GDSCRIPT_ANNOTATIONS:
-                    continue
-                if not extends or extends in local_classes:
-                    continue
-                if not self.ix.has_class(extends):
-                    continue
-                if fn not in self.ix.methods(extends):
-                    self.report("unknown_member", name, line_no,
-                                f"`{fn}()`：{extends} 上没有这个方法",
-                                f"{extends}.{fn}")
-            # 裸属性访问：只校验高频属性
-            for m in re.finditer(r"(?<![.\w\"'])([a-z_][a-z0-9_]*)(?!\s*\()", line):
-                prop = m.group(1)
-                if prop not in COMMON_PROPERTIES:
-                    continue
-                if prop in declared or prop in local_funcs:
-                    continue
-                if not extends or extends in local_classes:
-                    continue
-                if not self.ix.has_class(extends):
-                    continue
-                if not self.ix.has_member(extends, prop):
-                    self.report("unknown_member", name, line_no,
-                                f"`{prop}`：{extends} 上没有这个属性",
-                                f"{extends}.{prop}")
 
-    def infer_var_types(self, code, local_classes):
-        """只推断「块顶层」的 var，且只对已知引擎类建表——未知类（如示例里的自定义类）
-        一旦建表，后续 `obj.member` 就会被误判成「该类没有这个成员」。"""
-        out = {}
-        for raw in code.split("\n"):
-            if not raw.strip() or raw[:1].isspace():
-                continue
-            line = re.sub(r"^@\w+\s+", "", strip_comment(raw).strip())
-            m = re.match(r"^var\s+([a-z_]\w*)\s*:\s*:\s*([A-Z][A-Za-z0-9]*)", line)
-            if m:
-                self._put_type(out, local_classes, m.group(1), m.group(2))
-                continue
-            m = re.match(r"^var\s+([a-z_]\w*)\s*:\s*([A-Z][A-Za-z0-9]*)", line)
-            if m:
-                self._put_type(out, local_classes, m.group(1), m.group(2))
-                continue
-            m = re.match(r"^var\s+([a-z_]\w*)\s*:?=\s*([A-Z][A-Za-z0-9]*)\s*\.\s*new\s*\(", line)
-            if m:
-                self._put_type(out, local_classes, m.group(1), m.group(2))
-                continue
-            m = re.match(r"^const\s+([a-z_]\w*)\s*:?=\s*([A-Z][A-Za-z0-9]*)\s*\.\s*new\s*\(", line)
-            if m:
-                self._put_type(out, local_classes, m.group(1), m.group(2))
-        return out
+            # 裸方法调用（self 方法；跳过内层类体内，避免拿外层 extends 误判内层类方法）
+            if not in_inner and line.lstrip().startswith("signal ") is False:
+                for m in re.finditer(r"(?<![.\w])([a-z_][a-z0-9_]*)\s*\(", line):
+                    fn = m.group(1)
+                    if fn in local_funcs or fn in scope.signals or fn in self.ix.builtins:
+                        continue
+                    if fn in GDSCRIPT_KEYWORDS or fn in declared:
+                        continue
+                    if fn in GDSCRIPT_ANNOTATIONS:
+                        continue
+                    if not extends or extends in local_classes:
+                        continue
+                    if extends in self.custom_classes:
+                        ok = self.has_custom_member(extends, fn, custom_extra)
+                    elif self.ix.has_class(extends):
+                        ok = fn in self.ix.methods(extends)
+                    else:
+                        ok = True
+                    if not ok:
+                        self.report("unknown_member", name, line_no,
+                                    f"`{fn}()`：{extends} 上没有这个方法",
+                                    f"{extends}.{fn}")
 
-    def _put_type(self, out, local_classes, var, cls):
-        if cls in local_classes or cls in BUILTIN_TYPE_NAMES:
-            return
-        if not self.ix.has_class(cls):
-            return
-        out[var] = cls
+            # 裸属性访问：只校验高频属性（内层类体内跳过外层 extends 判定）
+            if not in_inner:
+                for m in re.finditer(r"(?<![.\w\"'])([a-z_][a-z0-9_]*)(?!\s*\()", line):
+                    prop = m.group(1)
+                    if prop not in COMMON_PROPERTIES:
+                        continue
+                    if prop in own_members or prop in declared:
+                        continue
+                    if not extends or extends in local_classes:
+                        continue
+                    if not self.has_member_any(extends, prop):
+                        self.report("unknown_member", name, line_no,
+                                    f"`{prop}`：{extends} 上没有这个属性",
+                                    f"{extends}.{prop}")
 
     # -- 赋值类型规则 ------------------------------------------------------- #
     def literal_kind(self, value: str):
@@ -838,19 +1432,21 @@ class ApiChecker:
             return vkind in ("String", "Array", "Dictionary", "bool", "int", "float")
         return False
 
-    def check_assignment_types(self, name, code, start_line, var_types,
+    def check_assignment_types(self, name, code, start_line, line_types,
                                extends, local_classes):
-        for offset, raw in enumerate(code.split("\n")):
+        keep_lines = strip_code_keep_strings(code).split("\n")
+        for offset, _raw in enumerate(keep_lines):
             line_no = start_line + 1 + offset
-            line = strip_strings_and_comments(raw)
+            line = keep_lines[offset]
             if not line.strip():
                 continue
+            var_types = line_types[offset] if isinstance(line_types, list) and offset < len(line_types) else {}
             m = re.match(
                 r"^\s*([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)\s*=\s*([^=].*?)\s*$", line)
             if m:
                 var, prop, value = m.group(1), m.group(2), m.group(3)
                 cls = extends if var == "self" else var_types.get(var)
-                if cls and cls not in local_classes:
+                if cls and cls not in local_classes and self.ix.has_class(cls):
                     t = self.ix.property_types(cls).get(prop)
                     vkind = self.literal_kind(value)
                     if t and vkind and self.type_conflict(t, vkind):
@@ -862,20 +1458,44 @@ class ApiChecker:
                 r"^\s*var\s+([A-Za-z_]\w*)\s*:\s*([A-Z][A-Za-z0-9]*)\s*=\s*([^=].*?)\s*$",
                 line)
             if m:
-                declared, value = m.group(2), m.group(3)
-                if declared in local_classes:
+                declared_type, value = m.group(2), m.group(3)
+                if declared_type in local_classes:
                     continue
                 vkind = self.literal_kind(value)
-                if vkind and self.type_conflict(declared, vkind):
+                if vkind and self.type_conflict(declared_type, vkind):
                     self.report("type_mismatch", name, line_no,
-                                f"变量声明类型是 {declared}，不能直接赋 {vkind} 字面量",
-                                f"var:{declared}")
+                                f"变量声明类型是 {declared_type}，不能直接赋 {vkind} 字面量",
+                                f"var:{declared_type}")
 
-    # -- C# / C++ ----------------------------------------------------------- #
+    @staticmethod
+    def _to_pascal(snake: str) -> str:
+        return "".join(part[:1].upper() + part[1:] for part in snake.split("_") if part)
+
+    def _cs_methods(self, cls: str) -> set:
+        if cls not in self._cs_method_cache:
+            base = self.ix.methods(cls)
+            pascal = {self._to_pascal(m) for m in base}
+            self._cs_method_cache[cls] = pascal | set(base) | {
+                "GetType", "ToString", "Equals", "GetHashCode", "Dispose",
+                "Invoke", "InvokeAsync", "BeginInvoke", "EndInvoke",
+            }
+        return self._cs_method_cache[cls]
+
     def check_csharp(self, name, code, start_line, scope: Scope):
-        for offset, raw in enumerate(code.split("\n")):
+        cs_types = {}
+        keywords = {"Return", "New", "Class", "Public", "Private", "Static", "Using", "Namespace"}
+        clean_cs = strip_c_family(code)
+        for line in clean_cs.split("\n"):
+            for m in re.finditer(r"\bvar\s+([A-Za-z_]\w*)\s*=\s*new\s+([A-Z][A-Za-z0-9]*)\s*\(", line):
+                if self.ix.has_class(m.group(2)):
+                    cs_types[m.group(1)] = m.group(2)
+            for m in re.finditer(r"\b([A-Z][A-Za-z0-9]*)\s+([a-z_]\w*)\s*(?=[=,;)])", line):
+                tp, vn = m.group(1), m.group(2)
+                if tp not in keywords and self.ix.has_class(tp):
+                    cs_types[vn] = tp
+
+        for offset, line in enumerate(clean_cs.split("\n")):
             line_no = start_line + 1 + offset
-            line = strip_strings_and_comments(raw)
             for m in re.finditer(r"\bGodot\.([A-Z][A-Za-z0-9]*)", line):
                 cls = m.group(1)
                 if not self.ix.has_class(cls):
@@ -885,31 +1505,99 @@ class ApiChecker:
                 base = m.group(1)
                 if base in ("Exception", "Object", "Reference", "RefCounted"):
                     continue
-                if base in UNITY_API or base in scope.classes:
+                if (base in UNITY_API and not self.ix.has_class(base)) or base in scope.classes:
                     continue
                 if not self.ix.has_class(base):
                     self.report("unknown_class", name, line_no,
                                 f"C# 基类 `{base}` 不存在于 {self.ix.version} 类参考", base)
+            for m in re.finditer(r"(?<![.\w])([a-z_]\w*)\.([A-Z][A-Za-z0-9_]*)\s*\(", line):
+                vn, method_name = m.group(1), m.group(2)
+                cls = cs_types.get(vn)
+                if not cls or not self.ix.has_class(cls):
+                    continue
+                if method_name not in self._cs_methods(cls):
+                    self.report("unknown_member", name, line_no,
+                                f"C# `{vn}.{method_name}()`：{cls} 在 {self.ix.version} 类参考中没有对应方法",
+                                f"{cls}.{method_name}")
 
+    # -- C++ ---------------------------------------------------------------- #
     def check_cpp(self, name, code, start_line, scope: Scope):
-        for offset, raw in enumerate(code.split("\n")):
+        clean_cpp = strip_c_family(code)
+        local_names = set()
+        for m in re.finditer(r"\bGDCLASS\(\s*([A-Za-z_]\w*)", clean_cpp):
+            local_names.add(m.group(1))
+        for m in re.finditer(r"\bclass\s+([A-Z][A-Za-z0-9_]*)\s*(?::[^\{;]+)?\{", clean_cpp):
+            local_names.add(m.group(1))
+        for m in re.finditer(r"\bstruct\s+([A-Z][A-Za-z0-9_]*)\s*\{", clean_cpp):
+            local_names.add(m.group(1))
+        allowed_custom = local_names | self.user_classes
+        for offset, _raw in enumerate(clean_cpp.split("\n")):
             line_no = start_line + 1 + offset
-            line = strip_strings_and_comments(raw)
+            line = clean_cpp.split("\n")[offset]
             for m in re.finditer(r"\bgodot::([A-Z][A-Za-z0-9]*)", line):
                 cls = m.group(1)
-                if not self.ix.has_class(cls):
+                if cls not in allowed_custom and not self.ix.has_class(cls):
                     self.report("unknown_class", name, line_no,
                                 f"`godot::{cls}`：{self.ix.version} 官方类参考里没有这个类", cls)
             for m in re.finditer(r"\bmemnew\(\s*([A-Z][A-Za-z0-9]*)", line):
                 cls = m.group(1)
-                if not self.ix.has_class(cls):
+                if cls not in allowed_custom and not self.ix.has_class(cls):
                     self.report("unknown_class", name, line_no,
                                 f"`memnew({cls})`：{self.ix.version} 官方类参考里没有这个类", cls)
+
+
+    # -- GDShader / glsl ---------------------------------------------------- #
+    def check_shader(self, name, code, start_line):
+        no_block = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), code, flags=re.S)
+        clean_lines = []
+        for l in no_block.split("\n"):
+            pos = l.find("//")
+            if pos >= 0:
+                l = l[:pos]
+            clean_lines.append(l)
+        clean_all = "\n".join(clean_lines)
+        stype_m = re.search(r"\bshader_type\s+(\w+)\s*;", clean_all)
+        if not stype_m:
+            return  # 原生 Vulkan GLSL（无 shader_type）不按 GDShader 规则判定
+        stype = stype_m.group(1)
+        decl_types = r"(?:float|double|int|uint|bool|vec[234]|ivec[234]|uvec[234]|dvec[234]|mat[234](?:x[234])?|sampler\w+)"
+
+        depth = 0
+        for offset, l in enumerate(clean_lines):
+            line_no = start_line + 1 + offset
+            s = l.strip()
+            depth_before = depth
+            depth += l.count("{") - l.count("}")
+            if depth_before != 0 or not s:
+                continue
+            if s.startswith(("shader_type", "render_mode", "uniform", "varying", "const",
+                             "group_uniforms", "global", "#", "struct", "}")):
+                if re.match(r"^uniform\s+sampler\w+\s+texture\b", s):
+                    self.report("shader", name, line_no,
+                                "`uniform sampler... texture` 与内置函数 `texture()` 同名冲突",
+                                "shader:uniform_texture")
+                continue
+            if re.match(r"^" + decl_types + r"\s+[A-Za-z_]\w*\s*(?:=|;|\[)", s):
+                self.report("shader", name, line_no,
+                            f"GDShader 全局作用域不允许声明非 uniform/varying/const 裸变量：{s[:40]}",
+                            "shader:global_var")
+
+        user_declared_color = bool(re.search(r"\b(?:uniform|varying|const|vec4)\s+COLOR\b", clean_all))
+        user_declared_albedo = bool(re.search(r"\b(?:uniform|varying|const|vec3)\s+ALBEDO\b", clean_all))
+        for offset, l in enumerate(clean_lines):
+            line_no = start_line + 1 + offset
+            if stype == "spatial" and not user_declared_color and re.search(r"(?<![.\w])COLOR(?:\.\w+)?\s*=", l):
+                self.report("shader", name, line_no,
+                            "spatial 着色器不能用 `COLOR` 作为片元输出（canvas_item 内置量）；spatial 用 `ALBEDO`",
+                            "shader:COLOR_in_spatial")
+            if stype == "canvas_item" and not user_declared_albedo and re.search(r"(?<![.\w])ALBEDO(?:\.\w+)?\s*=", l):
+                self.report("shader", name, line_no,
+                            "canvas_item 着色器不能用 `ALBEDO` 输出（spatial 内置量）；canvas_item 用 `COLOR`",
+                            "shader:ALBEDO_in_canvas_item")
 
     # -- 正文里的行内代码 ---------------------------------------------------- #
     def check_prose(self, name, text, scope: Scope):
         prose = strip_fenced(text)
-        scene_names = self.file_scene_names(text)
         for m in INLINE_RE.finditer(prose):
             token = m.group(1).strip()
             if not token or " " in token:
@@ -921,17 +1609,20 @@ class ApiChecker:
             head = parts[0]
             if not CLASS_TOKEN_RE.match(head) or head.isupper():
                 continue
-            if head in UNITY_API or head in self.user_classes or head in scene_names:
+            if head in self.user_classes or head in scope.classes or head in scope.enums or head == "Godot":
                 continue
             if head in BUILTIN_TYPE_NAMES:
                 continue
             if len(parts) == 1:
-                # 独立出现的词：只有「类名形态」（含内部大写，如 LODLevel / ORMMaterial）
-                # 才可能是类名；Enabled / Pass / Position 这类普通词一律放过。
-                if not re.search(r"[a-z][A-Z]", head):
+                if head in UNITY_API or not re.search(r"[a-z][A-Z]", head):
                     continue
-            if head in scope.classes or head in scope.enums:
-                continue
+            elif len(parts) > 1:
+                attr0 = parts[1]
+                # 与 Unity 重名的类（Input/Vector3/Material 等）：仅对 snake_case 风格属性做 Godot 检查
+                if head in UNITY_API and ("_" not in attr0 or re.search(r"[A-Z]", attr0)):
+                    continue
+                if head in UNITY_API and "_" not in attr0:
+                    continue
             if len(parts) > 1 and parts[-1].lower() in FILE_EXTS:
                 continue
             if len(parts) == 1 and head.lower() in FILE_EXTS:
@@ -943,7 +1634,7 @@ class ApiChecker:
                                 f"正文提到的 `{head}` 不在 {self.ix.version} 官方类参考中", head)
             else:
                 attr = parts[1]
-                if attr == "new":
+                if attr == "new" or attr == "empty":
                     continue
                 if not self.ix.has_class(head):
                     self.report("unknown_class", name, line_no,
@@ -965,6 +1656,8 @@ class ApiChecker:
                 self.check_csharp(name, code, start, scope)
             elif lang == "cpp":
                 self.check_cpp(name, code, start, scope)
+            elif lang in ("glsl", "gdshader"):
+                self.check_shader(name, code, start)
         self.check_prose(name, text, scope)
 
 
@@ -991,153 +1684,229 @@ def _strip_blanks(code: str):
     return out
 
 
+def check_syntax_block(book: Book, name: str, code: str, start: int, index: ApiIndex):
+    clean = strip_code(code)
+    orig_lines = code.split("\n")
+    lines = clean.split("\n")
+    base = start + 1
+
+    stmts = []
+    for i, raw in enumerate(lines, 1):
+        if not raw.strip():
+            continue
+        indent = len(raw) - len(raw.lstrip(" \t"))
+        stmts.append((i, indent, raw.strip()))
+
+    ext = [(i, l) for i, ind, l in stmts if ind == 0 and re.match(r"^extends\s+\w", l)]
+    if len(ext) > 1:
+        book.add("syntax", "error", name, base + ext[1][0] - 1,
+                 f"同一代码块出现 {len(ext)} 条脚本级 extends（脚本级 extends 只能有一条；内层类 extends 须缩进）")
+    script_ext_cls = None
+    if ext:
+        ext_idx, ext_line = ext[0]
+        m_e = re.match(r"^extends\s+(\w+)", ext_line)
+        script_ext_cls = m_e.group(1) if m_e else None
+        for i, ind, l in stmts:
+            if i >= ext_idx:
+                break
+            if l.startswith("class_name "):
+                continue
+            if l.startswith("@"):
+                rest_ann = re.sub(r"^@\w+(?:\s*\([^)]*\))?\s*", "", l, count=1)
+                if not rest_ann.strip():
+                    continue
+            book.add("syntax", "error", name, base + i - 1,
+                     f"脚本级 extends 之前不能出现语句（{l[:40]}）；extends 必须在 class_name 之后、其它语句之前")
+            break
+
+    cns = [(i, l) for i, ind, l in stmts if ind == 0 and re.match(r"^class_name\s+\w+", l)]
+    if len(cns) > 1:
+        book.add("syntax", "error", name, base + cns[1][0] - 1,
+                 f"同一围栏出现 {len(cns)} 个顶层 class_name（每个脚本文件只能有一个 class_name）")
+
+    re_class = re.compile(r"^class\s+([A-Za-z_]\w*)\s*(?:extends\s+(\w+))?\s*:\s*$")
+    re_func = re.compile(r"^(?:@\w+(?:\s*\([^)]*\))?\s*)*(?:static\s+)?func\s+([A-Za-z_]\w*)\s*\(")
+    re_var = re.compile(r"^(?:@\w+(?:\s*\([^)]*\))?\s*)*var\s+([A-Za-z_]\w*)")
+
+    # 预计算内层 class 的基类（支持 class X extends Y: 与 class X:\n extends Y 两种写法）
+    class_base_by_line = {}
+    for i, ind, l in stmts:
+        mc = re_class.match(l)
+        if mc:
+            cb = mc.group(2)
+            if not cb:
+                for j in range(i, len(lines)):
+                    if not lines[j].strip():
+                        continue
+                    ind_j = len(lines[j]) - len(lines[j].lstrip(" \t"))
+                    if ind_j <= ind:
+                        break
+                    me2 = re.match(r"^extends\s+(\w+)", lines[j].strip())
+                    if me2:
+                        cb = me2.group(1)
+                    break
+            class_base_by_line[i] = cb or "RefCounted"
+
+    # ① 同作用域 func 重名（所有围栏按缩进作用域检查；根作用域与每个内层类独立）
+    stack = [(-1, "root", {})]
+    for i, ind, l in stmts:
+        while len(stack) > 1 and ind <= stack[-1][0]:
+            stack.pop()
+        mc = re_class.match(l)
+        mf = re_func.match(l)
+        if mc:
+            stack.append((ind, "class", {}))
+        elif mf:
+            fn = mf.group(1)
+            cur_funcs = stack[-1][2]
+            if fn in cur_funcs:
+                book.add("syntax", "error", name, base + i - 1,
+                         f"函数 `{fn}` 在同一作用域内重复定义（首次在第 {base + cur_funcs[fn] - 1} 行）")
+            else:
+                cur_funcs[fn] = i
+            stack.append((ind, "func", {}))
+        elif l.endswith(":"):
+            stack.append((ind, "block", {}))
+
+    # ② 成员遮蔽父类属性（支持带参数/空格的 @export 注解与多行内层 extends）+ 记录每行所属类基类
+    root_base = script_ext_cls if script_ext_cls else ("RefCounted" if cns else None)
+    mstack = [(-1, "class", root_base)]
+    line_enclosing_base = {}
+    for i, ind, l in stmts:
+        while len(mstack) > 1 and ind <= mstack[-1][0]:
+            mstack.pop()
+        mc = re_class.match(l)
+        mf = re_func.match(l)
+        mv = re_var.match(l)
+        if mc:
+            mstack.append((ind, "class", class_base_by_line.get(i, "RefCounted")))
+        elif mf:
+            mstack.append((ind, "block", None))
+        elif mv:
+            if mstack[-1][1] == "class":
+                base_cls = mstack[-1][2]
+                vname = mv.group(1)
+                if base_cls and index.has_class(base_cls):
+                    parent_props = index.property_types(base_cls)
+                    if vname in parent_props:
+                        book.add("syntax", "error", name, base + i - 1,
+                                 f"`var {vname}` 遮蔽了父类 {base_cls} 的同名属性"
+                                 f"（声明类型 {parent_props[vname]}）——"
+                                 f"脚本会报 \"Member {vname} already exists in parent class\" 而加载失败")
+        elif l.endswith(":"):
+            mstack.append((ind, "block", None))
+
+        enclosing = None
+        for entry in reversed(mstack):
+            if entry[1] == "class":
+                enclosing = entry[2]
+                break
+        line_enclosing_base[i] = enclosing
+
+    # ③ 非 Node 基类脚本里使用 self 的 get_tree/get_node/$（Node 专属方法，解析期报错）
+    def _is_nonnode_builtin(cls_name):
+        if not cls_name:
+            return False
+        if index.has_class(cls_name):
+            return "Node" not in index.chain(cls_name)
+        return False
+
+    for i, raw in enumerate(lines, 1):
+        if not raw.strip():
+            continue
+        s_raw = raw.strip()
+        bcls = line_enclosing_base.get(i)
+        if _is_nonnode_builtin(bcls):
+            if (re.search(r"(?<![\w.])get_tree\s*\(", s_raw)
+                    or re.search(r"(?<![\w.])get_node\s*\(", s_raw)
+                    or re.search(r"(?<![\w.])\$[A-Za-z_\"/]", s_raw)):
+                book.add("syntax", "error", name, base + i - 1,
+                         f"非 Node 基类（{bcls}）脚本内直接调用 get_tree()/get_node()/$：{s_raw[:40]}")
+                break
+
+    # ④ 括号配对与同一行缩进 tab/空格混用
+    depth = {"(": 0, "[": 0, "{": 0}
+    pairs = {")": "(", "]": "[", "}": "{"}
+    for i, (raw_orig, raw_clean) in enumerate(zip(orig_lines, lines), 1):
+        for ch in raw_clean:
+            if ch in depth:
+                depth[ch] += 1
+            elif ch in pairs:
+                depth[pairs[ch]] -= 1
+                if depth[pairs[ch]] < 0:
+                    book.add("syntax", "error", name, base + i - 1,
+                             f"括号不配对：多余的 `{ch}`")
+                    depth[pairs[ch]] = 0
+        ind_str = raw_orig[: len(raw_orig) - len(raw_orig.lstrip(" \t"))]
+        if "\t" in ind_str and " " in ind_str:
+            book.add("syntax", "error", name, base + i - 1,
+                     "缩进里 tab 与空格混用（GDScript 只认一种）")
+    for ch, n in depth.items():
+        if n > 0:
+            book.add("syntax", "error", name, base,
+                     f"括号不配对：`{ch}` 多出 {n} 个")
+
+    # ⑤ 续行错误：括号外以二元运算符结尾换行（无 \ 续行）、括号外以 .method 开头换行
+    bdepth = 0
+    ml_delim = None
+    op_end_re = re.compile(r"([-+*/%]|==|!=|<=|>=|<<|>>|\band\b|\bor\b)$")
+    for i, (orig, cl) in enumerate(zip(orig_lines, lines), 1):
+        in_ml_start = ml_delim is not None
+        if ml_delim is not None:
+            if ml_delim in orig and orig.count(ml_delim) % 2 == 1:
+                ml_delim = None
+        elif ('"""' in orig and orig.count('"""') % 2 == 1) or ("'''" in orig and orig.count("'''") % 2 == 1):
+            ml_delim = '"""' if orig.count('"""') % 2 == 1 else "'''"
+
+        s_orig = strip_comment(orig).rstrip()
+        st = s_orig.strip()
+        start_depth = bdepth
+        bdepth += sum(cl.count(c) for c in "([{") - sum(cl.count(c) for c in ")]}")
+        end_depth = bdepth
+        if bdepth < 0:
+            bdepth = 0
+
+        has_triple = ('"""' in orig) or ("'''" in orig)
+        if not in_ml_start and not has_triple and start_depth == 0 and end_depth == 0 and st:
+            if op_end_re.search(s_orig) and not s_orig.endswith("\\"):
+                book.add("syntax", "error", name, base + i - 1,
+                         f"括号外以二元运算符结尾换行（GDScript 需用括号包裹表达式或行尾加 \\ 续行）：{st[-30:]}")
+            if re.match(r"^\.\w", st):
+                book.add("syntax", "error", name, base + i - 1,
+                         f"括号外以 . 开头换行做链式调用（GDScript 解析错误，请放在同一行或括号内）：{st[:30]}")
+
+
 def rule_syntax(book: Book, articles, index):
     """抓 GDScript 常见的**解析期**错误（脚本根本加载不了的那一类）。
 
-    覆盖：
-      ① 脚本级 extends 不是第一条语句 / 出现多次
-      ② 同一段完整脚本里 func 重名（只在「自称是完整脚本」时才报）
-      ③ 子类成员遮蔽父类属性（脚本会报 "Member xxx already exists in parent class"）
-      ④ 括号 / 方括号 / 花括号不配对
-      ⑤ 同一行缩进里 tab 与空格混用（GDScript 只认一种）
+    覆盖（全部 error 级）：
+      ① 脚本级 extends 多于一条、不在 class_name/注解之后的首位；
+         同一围栏出现多个顶层 class_name
+      ② 同一作用域内 func 重名（按缩进作用域区分根脚本与各个内层类）
+      ③ 类成员 var 遮蔽父类属性（含 @export_range(...) 等带参/带空格注解与多行内层 extends）
+      ④ 括号不配对；同一行缩进 tab 与空格混用
+      ⑤ 括号外尾随二元运算符换行、括号外行首 `.method` 链式换行；
+         已知非 Node 基类脚本内直接用 self 的 get_tree()/get_node()/$
 
-    注意：书里的代码块多数是**教学片段**，所以判定必须按「列」区分作用域——
-    缩进的 `extends` 属于内层类，不算脚本级 extends；没有脚本级 extends 的块
-    视作片段，不做重复函数这类「整脚本级」判定。
+    无 `class_name` 也无 `extends` 的教学片段默认不强制脚本级类声明约束（如 `$`/`get_tree`），
+    但仍检查其作用域内的 func 重名、括号配对与非法换行。
     """
     for name, text in articles:
-        file_funcs = {}
         for lang, code, start in split_blocks(text):
-            if lang != "gdscript":
-                continue
-            # 先把注释与字符串（含三引号多行串）内容清空，再做语法判定
-            code_nostr = strip_code(code)
-            raw_lines = code_nostr.split("\n")
-            base = start + 1  # 块内行号 → 文件行号
-
-            # 收集「语句级」信息：{行号: (缩进, 文本)}
-            stmts = []
-            for i, raw in enumerate(raw_lines, 1):
-                line = raw.rstrip()
-                if not line.strip():
-                    continue
-                indent = len(raw) - len(raw.lstrip())
-                stmts.append((i, indent, line.strip()))
-
-            # 脚本级 extends = 缩进为 0 的 extends
-            ext = [(i, l) for i, ind, l in stmts if ind == 0 and re.match(r"^extends\s+\w", l)]
-            if len(ext) > 1:
-                book.add("syntax", "warning", name, base + ext[1][0] - 1,
-                         f"同一代码块出现 {len(ext)} 条脚本级 extends——"
-                         f"若这些是备选模板可忽略，若当同一脚本则只能有一条")
-            if ext:
-                ext_idx, ext_line = ext[0]
-                for i, ind, l in stmts:
-                    if i >= ext_idx:
-                        break
-                    if l.startswith("class_name ") or l.startswith("@"):
-                        continue
-                    book.add("syntax", "warning", name, base + i - 1,
-                             f"extends 后面跟的类声明之前还有语句（{l[:40]}）——"
-                             f"若这是一份完整脚本，extends 必须是第一条语句")
-                    break
-                ext_cls = re.match(r"^extends\s+(\w+)", ext_line).group(1)
-            else:
-                ext_cls = None
-
-            # 顶层 func 重名（只在自称完整脚本的块里报）
-            if ext:
-                seen_func = {}
-                for i, ind, l in stmts:
-                    if ind != 0:
-                        continue
-                    m = re.match(r"^(?:static\s+)?func\s+([A-Za-z_]\w*)\s*\(", l)
-                    if not m:
-                        continue
-                    fn = m.group(1)
-                    if fn in seen_func:
-                        book.add("syntax", "warning", name, base + i - 1,
-                                 f"函数 `{fn}` 在同一段脚本里定义了两次"
-                                 f"（首次在第 {base + seen_func[fn] - 1} 行）")
-                    else:
-                        seen_func[fn] = i
-                    file_funcs.setdefault(fn, []).append(i)
-
-            # ③ 成员遮蔽父类属性
-            #   注意作用域：只有**类成员**（类体里的 var）才会让脚本加载失败；
-            #   函数内的局部变量与同名成员只是 GDScript 的 shadowed_variable 警告。
-            #   所以要先算出每条 var 声明「属于哪个作用域」。
-            openers = []  # [(header_indent, kind, base_class)]，kind ∈ {"class","func"}
-            if ext_cls:
-                openers.append((-1, "class", ext_cls))
-            for i, ind, l in stmts:
-                m = re.match(r"^class\s+([A-Za-z_]\w*)\s*(?:extends\s+(\w+))?", l)
-                if m:
-                    openers.append((ind, "class", m.group(2)))
-                    continue
-                m = re.match(r"^(?:static\s+)?func\s+([A-Za-z_]\w*)\s*\(", l)
-                if m:
-                    openers.append((ind, "func", None))
-                    continue
-                m = re.match(r"^(?:@export[^ ]*\s+)*var\s+([A-Za-z_]\w*)", l)
-                if not m:
-                    continue
-                # 所属作用域 = 最近一个 header_indent < ind 的开启者
-                owner = None
-                for h_ind, kind, owner_base in reversed(openers):
-                    if h_ind < ind:
-                        owner = (kind, owner_base)
-                        break
-                if owner is None or owner[0] != "class":
-                    continue  # 函数内的局部变量：只是 shadowed_variable 警告
-                base_cls = owner[1]
-                if not base_cls or not index.has_class(base_cls):
-                    continue
-                parent_props = index.property_types(base_cls)
-                vname = m.group(1)
-                if vname in parent_props:
-                    book.add("syntax", "error", name, base + i - 1,
-                             f"`var {vname}` 遮蔽了父类 {base_cls} 的同名属性"
-                             f"（声明类型 {parent_props[vname]}）——"
-                             f"脚本会报 \"Member {vname} already exists "
-                             f"in parent class\" 而加载失败")
-
-            # ④ 括号配对（注释与字符串都已清空，不会误判）
-            depth = {"(": 0, "[": 0, "{": 0}
-            pairs = {")": "(", "]": "[", "}": "{"}
-            orig_lines = code.split("\n")
-            for i, (raw_orig, raw) in enumerate(zip(orig_lines, raw_lines), 1):
-                s = raw
-                for ch in s:
-                    if ch in depth:
-                        depth[ch] += 1
-                    elif ch in pairs:
-                        depth[pairs[ch]] -= 1
-                        if depth[pairs[ch]] < 0:
-                            book.add("syntax", "error", name, base + i - 1,
-                                     f"括号不配对：多余的 `{ch}`")
-                            depth[pairs[ch]] = 0
-                # 缩进要看**原始行**：清空后的行里注释内容已变成空格，会误判成混用
-                indent = raw_orig[: len(raw_orig) - len(raw_orig.lstrip())]
-                if "\t" in indent and " " in indent:
-                    book.add("syntax", "error", name, base + i - 1,
-                             "缩进里 tab 与空格混用（GDScript 只认一种）")
-            for ch, n in depth.items():
-                if n > 0:
-                    book.add("syntax", "error", name, base,
-                             f"括号不配对：`{ch}` 多出 {n} 个")
+            if lang == "gdscript":
+                check_syntax_block(book, name, code, start, index)
 
 
 # --------------------------------------------------------------------------- #
 # 规则三：统计读数
 # --------------------------------------------------------------------------- #
-def rule_stats(book: Book, articles):
+def compute_stats(articles):
     """统计口径（与 README / 封面一致）：
        - 正文中文字 = 剔除代码围栏后的 CJK 汉字数（U+4E00–U+9FFF）
-       - 代码行   = **带语言标记**的代码块内的非空行数（不含围栏本身）
-       - 围栏     = 所有 ``` 代码块的数量（其中带语言标记的另计）
-       - 表格     = 连续的、以 | 开头且以 | 结尾的行构成的表格块
-       - 示意图   = 含制表符画框线（+ - | 等）的非表格行
+       - 代码行   = 带语言标记的代码块内的非空行数（不含围栏本身）
+       - 代码块   = 所有 ``` 代码围栏数量（其中带语言标记的另计）
+       - 表格     = 正文中连续的、以 | 开头且以 | 结尾的表格块
+       - 示意图   = 含制表符画框线的连续行块（≥3 行）
     """
     code_lines = 0
     cjk = 0
@@ -1145,7 +1914,13 @@ def rule_stats(book: Book, articles):
     fences_lang = 0
     boxes = 0
     tables = 0
-    for _, text in articles:
+    numbered = 0
+    appendices = 0
+    for name, text in articles:
+        if name.startswith("appendix-"):
+            appendices += 1
+        else:
+            numbered += 1
         prose = strip_fenced(text)
         cjk += sum(1 for ch in prose if "\u4e00" <= ch <= "\u9fff")
         for lang, code, _ in split_blocks(text):
@@ -1155,8 +1930,6 @@ def rule_stats(book: Book, articles):
                 code_lines += sum(1 for ln in code.split("\n") if ln.strip())
         in_table = False
         box_run = 0
-        # ASCII 图示通常写在代码围栏里，所以示意图按**原文**统计；
-        # 表格在正文里，所以表格按**去围栏正文**统计。
         for ln in text.split("\n"):
             s = ln.strip().rstrip("\r")
             is_box = bool(re.search(r"[─-╿┌-┿╭-╯▏▕]", s)) or (
@@ -1178,8 +1951,10 @@ def rule_stats(book: Book, articles):
                     in_table = True
                 continue
             in_table = False
-    st = {
+    return {
         "articles": len(articles),
+        "numbered": numbered,
+        "appendices": appendices,
         "cjk": cjk,
         "code_lines": code_lines,
         "blocks": fences,
@@ -1187,44 +1962,324 @@ def rule_stats(book: Book, articles):
         "ascii_box": boxes,
         "tables": tables,
     }
-    for fname in ("README.md", "_cover.md"):
-        path = os.path.join(ROOT, fname)
-        if not os.path.exists(path):
+
+
+def _expect_vals(book, fname, text, desc, patterns, expected, tol=0.0, required=True, is_float=False):
+    found = []
+    for pat in patterns:
+        for m in re.finditer(pat, text):
+            raw = m.group(1)
+            val = float(raw) if is_float else int(raw.replace(",", "").replace("，", ""))
+            if not any(abs(v - val) < 1e-9 for v in found):
+                found.append(val)
+    if required and not found:
+        book.add("stats", "error", fname, 1, f"缺少{desc}读数（未匹配到规定格式）")
+        return
+    for got in found:
+        if abs(got - expected) > tol:
+            disp_got = f"{got:.1f}" if is_float else f"{got:,}"
+            disp_exp = f"{expected:.1f}" if is_float else f"{expected:,}"
+            book.add("stats", "error", fname, 1,
+                     f"{desc}读数漂移：文中 {disp_got}，实测 {disp_exp}")
+
+
+def check_stats_readings(book, st, readme_text, cover_text, sidebar_groups=None):
+    if readme_text is not None:
+        fname = "README.md"
+        _expect_vals(book, fname, readme_text, "文章篇数",
+                     [r"\*\*文章数\*\*[:：]\s*(\d+)\s*篇", r"\*\*文章篇数\*\*\s*\|\s*(\d+)"],
+                     st["articles"])
+        _expect_vals(book, fname, readme_text, "编号文章篇数", [r"(\d+)\s*篇编号文章"], st["numbered"])
+        _expect_vals(book, fname, readme_text, "附录篇数", [r"(\d+)\s*个附录"], st["appendices"])
+        _expect_vals(book, fname, readme_text, "代码行",
+                     [r"代码[^\n]{0,20}?(\d[\d,]*)\s*行", r"(\d[\d,]*)\s*行[^\n]{0,12}?代码"],
+                     st["code_lines"])
+        _expect_vals(book, fname, readme_text, "代码块数",
+                     [r"代码块数[^\n|]*\|\s*([\d,]+)\s*个", r"([\d,]+)\s*个代码块"],
+                     st["blocks"])
+        _expect_vals(book, fname, readme_text, "正文中文字（万字）", [r"约\s*([\d.]+)\s*万字"],
+                     st["cjk"] / 10000.0, tol=0.06, is_float=True)
+        _expect_vals(book, fname, readme_text, "正文中文字（精确字数）",
+                     [r"约\s*([\d]{1,3}(?:,\d{3})+)\s*字"], st["cjk"])
+        _expect_vals(book, fname, readme_text, "示意图",
+                     [r"(\d+)\s*张(?:\s*ASCII)?\s*示意图",
+                      r"\*\*示意图\s*/\s*表格\*\*\s*\|\s*(\d+)\s*/\s*\d+"], st["ascii_box"])
+        _expect_vals(book, fname, readme_text, "表格",
+                     [r"(\d+)\s*张表格", r"\*\*示意图\s*/\s*表格\*\*\s*\|\s*\d+\s*/\s*(\d+)"],
+                     st["tables"])
+
+        prose_rm = strip_fenced(readme_text)
+        mtoc = re.search(r"^##\s+.*目录", prose_rm, re.M)
+        if not mtoc:
+            book.add("stats", "error", fname, 1, "README 缺少目录章节（## 目录）")
+        else:
+            rest = prose_rm[mtoc.end():]
+            mend = re.search(r"^##\s+", rest, re.M)
+            toc = rest[:mend.start()] if mend else rest
+            base_line = prose_rm[:mtoc.end()].count("\n") + 1
+            subsections = []
+            cur_title = None
+            cur_body = []
+            cur_line = base_line
+            for off, ln in enumerate(toc.split("\n")):
+                mh = re.match(r"^###\s+(.+)$", ln)
+                if mh:
+                    if cur_title is not None:
+                        subsections.append((cur_title, cur_body, cur_line))
+                    cur_title = mh.group(1).strip()
+                    cur_body = []
+                    cur_line = base_line + off + 1
+                elif cur_title is not None:
+                    cur_body.append(ln)
+            if cur_title is not None:
+                subsections.append((cur_title, cur_body, cur_line))
+
+            pmap = {}
+            for title, body_lines, ln_no in subsections:
+                items = [l for l in body_lines if re.match(r"^\s*(?:\d+\.|[-*])\s+\S", l)]
+                mc = re.search(r"[（(]\s*(\d+)\s*篇\s*[)）]", title)
+                if mc and int(mc.group(1)) != len(items):
+                    book.add("stats", "error", fname, ln_no,
+                             f"目录分组「{title}」声明 {mc.group(1)} 篇，实际列表 {len(items)} 条")
+                clean_title = re.sub(r"[（(].*?[)）]", "", title).strip(" ⭐#")
+                pmap[clean_title] = (len(items), title, ln_no)
+            if sidebar_groups:
+                for gtitle, gfiles in sidebar_groups:
+                    if gtitle not in pmap:
+                        book.add("stats", "error", fname, 1,
+                                 f"README 目录缺少与 _sidebar 对应的分组「{gtitle}」")
+                    else:
+                        cnt, raw_t, ln_no = pmap[gtitle]
+                        if cnt != len(gfiles):
+                            book.add("stats", "error", fname, ln_no,
+                                     f"目录分组「{raw_t}」列出 {cnt} 条，_sidebar 该组 {len(gfiles)} 篇")
+
+    if cover_text is not None:
+        fname = "_cover.md"
+        _expect_vals(book, fname, cover_text, "文章篇数",
+                     [r"(\d+)\s*篇技术文档", r"\*\*文章数\*\*[:：]\s*(\d+)\s*篇"], st["articles"])
+        _expect_vals(book, fname, cover_text, "编号文章篇数", [r"(\d+)\s*篇编号文章"], st["numbered"])
+        _expect_vals(book, fname, cover_text, "附录篇数", [r"(\d+)\s*个附录"], st["appendices"])
+        _expect_vals(book, fname, cover_text, "代码行",
+                     [r"代码[^\n]{0,20}?(\d[\d,]*)\s*行", r"(\d[\d,]*)\s*行[^\n]{0,12}?代码"],
+                     st["code_lines"])
+        _expect_vals(book, fname, cover_text, "代码块数",
+                     [r"([\d,]+)\s*个代码块", r"代码块数[^\n|]*\|\s*([\d,]+)\s*个"], st["blocks"])
+        _expect_vals(book, fname, cover_text, "正文中文字（万字）", [r"约\s*([\d.]+)\s*万字"],
+                     st["cjk"] / 10000.0, tol=0.06, is_float=True)
+        _expect_vals(book, fname, cover_text, "正文中文字（精确字数）",
+                     [r"约\s*([\d]{1,3}(?:,\d{3})+)\s*字"], st["cjk"], required=False)
+        _expect_vals(book, fname, cover_text, "示意图", [r"(\d+)\s*张(?:\s*ASCII)?\s*示意图"],
+                     st["ascii_box"])
+        _expect_vals(book, fname, cover_text, "表格", [r"(\d+)\s*张表格"], st["tables"])
+
+
+def check_68_stats(book, t68_text, st, sidebar_groups=None):
+    fname = "68-project-summary.md"
+    prose = strip_fenced(t68_text)
+
+    m_art = re.search(r"\*\*总文章数\*\*[:：]\s*(\d+)\s*篇编号文章\s*\+\s*(\d+)\s*个附录（共\s*(\d+)\s*个文件）", t68_text)
+    if not m_art:
+        book.add("stats", "error", fname, 1, "68 统计数据缺少「总文章数」标准行")
+    else:
+        got = tuple(int(m_art.group(i)) for i in (1, 2, 3))
+        exp = (st["numbered"], st["appendices"], st["articles"])
+        if got != exp:
+            book.add("stats", "error", fname, 1, f"68 总文章数漂移：文中 {got}，实测 {exp}")
+
+    m_wan = re.search(r"\*\*总字数\*\*[:：]\s*正文中文约\s*([\d.]+)\s*万字", t68_text)
+    if not m_wan:
+        book.add("stats", "error", fname, 1, "68 统计数据缺少「总字数」行")
+    elif abs(float(m_wan.group(1)) - st["cjk"] / 10000.0) > 0.06:
+        book.add("stats", "error", fname, 1, f"68 总字数漂移：文中 {m_wan.group(1)} 万，实测 {st['cjk'] / 10000.0:.1f} 万")
+
+    m_code = re.search(r"\*\*代码量\*\*[:：]\s*([\d,]+)\s*行", t68_text)
+    if not m_code:
+        book.add("stats", "error", fname, 1, "68 统计数据缺少「代码量」行")
+    elif int(m_code.group(1).replace(",", "")) != st["code_lines"]:
+        book.add("stats", "error", fname, 1, f"68 代码量漂移：文中 {m_code.group(1)}，实测 {st['code_lines']}")
+
+    m_fig = re.search(r"\*\*图表\*\*[:：]\s*(\d+)\s*张\s*ASCII\s*示意图\s*\+\s*(\d+)\s*张表格", t68_text)
+    if not m_fig:
+        book.add("stats", "error", fname, 1, "68 统计数据缺少「图表」行")
+    else:
+        got_f = (int(m_fig.group(1)), int(m_fig.group(2)))
+        exp_f = (st["ascii_box"], st["tables"])
+        if got_f != exp_f:
+            book.add("stats", "error", fname, 1, f"68 图表读数漂移：文中 {got_f}，实测 {exp_f}")
+
+    m_cs = re.search(r"^###\s+分类统计", prose, re.M)
+    if not m_cs:
+        book.add("stats", "error", fname, 1, "68 缺少「分类统计」小节")
+        return
+    rest = prose[m_cs.end():]
+    m_next = re.search(r"^#{2,3}\s+", rest, re.M)
+    sec = rest[:m_next.start()] if m_next else rest
+    gmap = {t: len(fs) for t, fs in (sidebar_groups or [])}
+    seen_g = set()
+    seen_total = False
+    for ln in sec.split("\n"):
+        s = ln.strip()
+        if not s.startswith("|") or set(s) <= set("|-: "):
             continue
-        text = io.open(path, encoding="utf-8").read()
-
-        def expect_int(desc, needle_re, actual):
-            m = re.search(needle_re, text)
-            if not m:
-                return False
-            got = int(m.group(1).replace(",", "").replace("，", ""))
-            if got != actual:
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if len(cells) != 2:
+            continue
+        c0 = cells[0].replace("*", "").strip()
+        c1 = cells[1].replace("*", "").strip()
+        if not c1.isdigit():
+            continue
+        if c0.startswith("合计"):
+            seen_total = True
+            if int(c1) != st["articles"]:
                 book.add("stats", "error", fname, 1,
-                         f"{desc} 读数漂移：文中 {got}，实测 {actual}", desc)
-            return True
-
-        def expect_wan(desc, needle_re, actual):
-            m = re.search(needle_re, text)
-            if not m:
-                return False
-            got = float(m.group(1))
-            if abs(got - actual) > 0.06:
+                         f"68 分类统计合计漂移：文中 {c1}，实测 {st['articles']}")
+        elif c0 in gmap:
+            seen_g.add(c0)
+            if int(c1) != gmap[c0]:
                 book.add("stats", "error", fname, 1,
-                         f"{desc} 读数漂移：文中 {got} 万字，实测 "
-                         f"{round(actual, 1)} 万字", desc)
-            return True
+                         f"68 分类统计「{c0}」篇数 {c1} 与 _sidebar 该组 {gmap[c0]} 篇不一致")
+    if not seen_total:
+        book.add("stats", "error", fname, 1, "68 分类统计缺少合计行")
+    if gmap:
+        missing = sorted(set(gmap) - seen_g)
+        if missing:
+            book.add("stats", "error", fname, 1, f"68 分类统计缺少分组行：{missing}")
 
-        expect_int("篇数", r"(\d+)\s*篇", st["articles"])
-        expect_int("代码行", r"代码[^\n]{0,20}?(\d[\d,]*)\s*行", st["code_lines"])
-        expect_int("代码行", r"(\d[\d,]*)\s*行[^\n]{0,12}?代码", st["code_lines"])
-        # 「约 14.6 万字」与「145,900 字」两种写法，二选一命中即可
-        if not expect_wan("正文中文字", r"约\s*([\d.]+)\s*万字", st["cjk"] / 10000):
-            expect_int("正文中文字", r"正文中文字[^\n]{0,16}?(\d[\d,]*)\s*字", st["cjk"])
-            expect_int("正文中文字", r"([\d,]+)\s*字", st["cjk"])
-        expect_int("示意图", r"(\d+)\s*张\s*ASCII", st["ascii_box"])
-        expect_int("表格", r"(\d+)\s*张表格", st["tables"])
-        expect_int("表格", r"(\d+)\s*/\s*\d+\s*张表格", st["tables"])
+
+def check_article_self_wordcount(book, name, text):
+    n_tags = len(re.findall(r"字数：约", text))
+    if n_tags == 0:
+        return
+    ms = list(re.finditer(r"字数：约\s*([\d,]+)\s*字（不含代码块）", text))
+    if len(ms) != 1 or n_tags != 1:
+        book.add("stats", "error", name, 1,
+                 f"自报字数「字数：约 N 字（不含代码块）」应恰好 1 处且格式完整，实际匹配 {len(ms)} 处、标记 {n_tags} 处")
+        return
+    m = ms[0]
+    line_start = text.rfind("\n", 0, m.start()) + 1
+    line_end = text.find("\n", m.end())
+    if line_end < 0:
+        line_end = len(text)
+    line = text[line_start:line_end]
+    if line.count("（不含代码块）") != 1:
+        book.add("stats", "error", name, text[:m.start()].count("\n") + 1,
+                 "自报字数的「（不含代码块）」标签重复")
+    val = int(m.group(1).replace(",", ""))
+    cjk = sum(1 for ch in strip_fenced(text) if "\u4e00" <= ch <= "\u9fff")
+    if abs(val - cjk) / max(1, cjk) > 0.10:
+        book.add("stats", "error", name, text[:m.start()].count("\n") + 1,
+                 f"自报字数偏差超过 10%：文中约 {val:,} 字，实测正文 CJK {cjk:,} 字")
+
+
+def rule_stats(book: Book, articles):
+    st = compute_stats(articles)
+    texts = {}
+    for fname in ("README.md", "_cover.md"):
+        p = os.path.join(ROOT, fname)
+        if os.path.exists(p):
+            texts[fname] = io.open(p, encoding="utf-8").read()
+    sidebar_groups = []
+    sb_p = os.path.join(ROOT, "_sidebar.md")
+    if os.path.exists(sb_p):
+        _, sidebar_groups = parse_sidebar(io.open(sb_p, encoding="utf-8").read())
+    check_stats_readings(book, st, texts.get("README.md"), texts.get("_cover.md"), sidebar_groups)
+    for name, text in articles:
+        if name.startswith("68-"):
+            check_68_stats(book, text, st, sidebar_groups)
+        check_article_self_wordcount(book, name, text)
     return st
+
+
+def _replace_line_row(text, start_regex, new_row_func):
+    return re.sub(r"^" + start_regex + r".*$", lambda m: new_row_func(m.group(0)), text, flags=re.M)
+
+
+def update_stats_files(st, articles, sidebar_groups=None):
+    """仅在显式传入 --update-stats 时调用：把实测统计写回 README/_cover/68 与自报字数尾注。"""
+    changed = []
+
+    def save_lf(rel_path, new_text, old_text):
+        old_norm = old_text.replace("\r\n", "\n")
+        if new_text != old_norm:
+            with io.open(os.path.join(ROOT, rel_path), "w", encoding="utf-8", newline="\n") as f:
+                f.write(new_text)
+            changed.append(rel_path)
+
+    cjk_wan = f"{st['cjk'] / 10000.0:.1f}"
+
+    rm_p = os.path.join(ROOT, "README.md")
+    if os.path.exists(rm_p):
+        t = io.open(rm_p, encoding="utf-8", newline="").read().replace("\r\n", "\n")
+        t = re.sub(r"正文中文字约\s*[\d.]+\s*万字", lambda _: f"正文中文字约 {cjk_wan} 万字", t)
+        t = re.sub(r"(\*\*代码量\*\*[:：]\s*)[\d,]+\s*行", lambda m: m.group(1) + f"{st['code_lines']:,} 行", t)
+        t = re.sub(r"(\*\*图表数\*\*[:：]\s*)\d+\s*张\s*ASCII\s*示意图\s*\+\s*\d+\s*张表格",
+                   lambda m: m.group(1) + f"{st['ascii_box']} 张 ASCII 示意图 + {st['tables']} 张表格", t)
+        t = re.sub(r"(\*\*文章数\*\*[:：]\s*)\d+\s*篇（\d+\s*篇编号文章\s*\+\s*\d+\s*个附录）",
+                   lambda m: m.group(1) + f"{st['articles']} 篇（{st['numbered']} 篇编号文章 + {st['appendices']} 个附录）", t)
+        t = _replace_line_row(t, r"\| \*\*正文中文字数\*\* \|",
+                              lambda _: f"| **正文中文字数** | 约 {st['cjk']:,} 字 | 剔除代码围栏后的 CJK 汉字（U+4E00–U+9FFF） |")
+        t = _replace_line_row(t, r"\| \*\*代码行数\*\* \|",
+                              lambda _: f"| **代码行数** | {st['code_lines']:,} 行 | **带语言标记**的代码块内的非空行（不含围栏本身） |")
+        t = _replace_line_row(t, r"\| \*\*代码块数\*\* \|",
+                              lambda _: f"| **代码块数** | {st['blocks']:,} 个 | 全部 ``` 代码围栏（其中带语言标记的另计） |")
+        t = _replace_line_row(t, r"\| \*\*示意图 / 表格\*\* \|",
+                              lambda _: f"| **示意图 / 表格** | {st['ascii_box']} / {st['tables']} | 示意图=含制表符画框线的图示块；表格=正文中的 Markdown 表格 |")
+        t = _replace_line_row(t, r"\| \*\*文章篇数\*\* \|",
+                              lambda _: f"| **文章篇数** | {st['articles']}（{st['numbered']} 编号 + {st['appendices']} 附录） | — |")
+        t = _replace_line_row(t, r"\| \*\*文件数量\*\* \|",
+                              lambda _: f"| **文件数量** | {st['articles']} | — |")
+        save_lf("README.md", t, io.open(rm_p, encoding="utf-8", newline="").read())
+
+    cv_p = os.path.join(ROOT, "_cover.md")
+    if os.path.exists(cv_p):
+        t = io.open(cv_p, encoding="utf-8", newline="").read().replace("\r\n", "\n")
+        t = re.sub(r"\d+\s*篇技术文档（\d+\s*篇编号文章\s*\+\s*\d+\s*个附录）",
+                   lambda _: f"{st['articles']} 篇技术文档（{st['numbered']} 篇编号文章 + {st['appendices']} 个附录）", t)
+        t = re.sub(r"正文中文字约\s*[\d.]+\s*万字", lambda _: f"正文中文字约 {cjk_wan} 万字", t)
+        t = re.sub(r"[\d,]+\s*行代码（[\d,]+\s*个代码块）",
+                   lambda _: f"{st['code_lines']:,} 行代码（{st['blocks']:,} 个代码块）", t)
+        t = re.sub(r"\d+\s*张示意图\s*\+\s*\d+\s*张表格",
+                   lambda _: f"{st['ascii_box']} 张示意图 + {st['tables']} 张表格", t)
+        save_lf("_cover.md", t, io.open(cv_p, encoding="utf-8", newline="").read())
+
+    def update_footer(t, cjk_i):
+        rounded = int(round(cjk_i / 100.0)) * 100
+        out_lines = []
+        for ln in t.split("\n"):
+            if "字数：约" in ln:
+                ln = re.sub(r"字数：约\s*[\d,]+\s*字（不含代码块）",
+                            lambda _: f"字数：约 {rounded:,} 字（不含代码块）", ln)
+                while "（不含代码块）（不含代码块）" in ln:
+                    ln = ln.replace("（不含代码块）（不含代码块）", "（不含代码块）")
+            out_lines.append(ln)
+        return "\n".join(out_lines)
+
+    for name, text in articles:
+        if name.startswith("68-") or "字数：约" in text:
+            t = text.replace("\r\n", "\n")
+            if name.startswith("68-"):
+                t = re.sub(r"(\*\*总文章数\*\*[:：]\s*)[^\n]+",
+                           lambda m: m.group(1) + f"{st['numbered']} 篇编号文章 + {st['appendices']} 个附录（共 {st['articles']} 个文件）", t)
+                t = re.sub(r"(\*\*总字数\*\*[:：]\s*)[^\n]+",
+                           lambda m: m.group(1) + f"正文中文约 {cjk_wan} 万字（剔除代码围栏后的 CJK 汉字）", t)
+                t = re.sub(r"(\*\*代码量\*\*[:：]\s*)[^\n]+",
+                           lambda m: m.group(1) + f"{st['code_lines']:,} 行（带语言标记代码块内的非空行）", t)
+                t = re.sub(r"(\*\*图表\*\*[:：]\s*)[^\n]+",
+                           lambda m: m.group(1) + f"{st['ascii_box']} 张 ASCII 示意图 + {st['tables']} 张表格", t)
+                if sidebar_groups:
+                    for gtitle, gfiles in sidebar_groups:
+                        pat = r"(\|\s*" + re.escape(gtitle) + r"\s*\|\s*)\d+(\s*\|)"
+                        t = re.sub(pat, lambda m, n=len(gfiles): m.group(1) + str(n) + m.group(2), t)
+                t = _replace_line_row(
+                    t, r"\| \*\*合计",
+                    lambda _: f"| **合计（{st['numbered']} 编号 + {st['appendices']} 附录 = {st['articles']} 文件）** | **{st['articles']}** |")
+            cjk_i = sum(1 for ch in strip_fenced(t) if "\u4e00" <= ch <= "\u9fff")
+            t = update_footer(t, cjk_i)
+            p = os.path.join(ROOT, "articles", name)
+            save_lf("articles/" + name, t, io.open(p, encoding="utf-8", newline="").read())
+
+    return changed
 
 
 # --------------------------------------------------------------------------- #
@@ -1295,7 +2350,15 @@ SELFTEST_CASES = [
      "light_color = Color(...) 合法（阳性对照，应通过）", False),
     ("unknown_member", "extends Node\nfunc _ready():\n\tvar v = Vector2.ZERO\n\tprint(v)\n",
      "块顶层 var + 内建常量合法（阳性对照，应通过）", False),
+    ("unknown_member", "extends Node\nsignal custom_tick(count: int)\n",
+     "带参数列表的信号声明不是方法调用（阳性对照，应通过）", False),
 ]
+
+
+def _make_allow(entries_dict):
+    a = Allowlist.__new__(Allowlist)
+    a.entries = dict(entries_dict)
+    return a
 
 
 def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
@@ -1312,7 +2375,6 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
         scope = build_scope([("gdscript", code, 1)])
         checker.check_gdscript("selftest.md", code, 1, scope)
         if rule == "syntax":
-            # 语法规则走独立的 rule_syntax（按整篇文件的代码块扫描）
             rule_syntax(book, [("selftest.md", "```gdscript\n" + code + "```")], index)
         hits = [f for f in book.finding_list if f.rule == rule]
         if expect_hit and not hits:
@@ -1323,8 +2385,409 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
             failures += 1
         else:
             print(f"[ ok ] {desc}")
-    print(f"\n自检: {len(SELFTEST_CASES) - failures}/{len(SELFTEST_CASES)} 通过")
+
+    extra_cases = [
+        ("unknown_member", "gdscript",
+         "extends Node\nfunc _ready():\n\tvar l := LightmapGI.new()\n\tl.nonexistent_fn_xyz()\n",
+         "函数内局部变量调用不存在方法", True),
+        ("unknown_member", "gdscript",
+         "extends Node\nfunc _ready():\n\tInput.nonexistent_input_xyz()\n",
+         "GDScript 中 Input 不被 UNITY_API 豁免", True),
+        ("unknown_class", "gdscript",
+         "extends Node\nfunc f(x: NonexistentTypeParamZ) -> void:\n\tpass\n",
+         "函数参数类型标注中的不存在类被抓", True),
+        ("unknown_member", "gdscript",
+         "extends Node\nvar s := \"a \\\" X.nonexistent_in_str \\\" b\"\n",
+         "转义引号内字符串不泄漏为成员调用", False),
+        ("unknown_member", "gdscript",
+         "extends Node\nfunc f(x: int) -> void:\n\tx.empty()\n",
+         "Godot 4 已移除的 .empty() 方法被抓", True),
+        ("unknown_member", "csharp",
+         "using Godot;\npublic class P : Node { void M() { var gi = new LightmapGI(); gi.NonexistentCsM(); } }",
+         "C# 已知类型变量调用不存在方法被抓", True),
+        ("unknown_member", "csharp",
+         "using Godot;\npublic class P : Node { void M() { var l = new DirectionalLight3D(); var p = l.GetParent(); } }",
+         "C# 已知类型合法方法调用不误报", False),
+        ("shader", "glsl",
+         "shader_type spatial;\nvoid fragment() {\n\tCOLOR = vec4(1.0);\n}\n",
+         "spatial 中误写 COLOR 被抓", True),
+        ("shader", "glsl",
+         "shader_type spatial;\nfloat bad_global = 1.0;\n",
+         "GDShader 全局裸变量被抓", True),
+        ("shader", "glsl",
+         "shader_type spatial;\nuniform sampler2D albedo_tex;\nvoid fragment() { ALBEDO = texture(albedo_tex, UV).rgb; }\n",
+         "合法 spatial 着色器不误报", False),
+    ]
+    for rule, lang, code, desc, expect_hit in extra_cases:
+        book.finding_list = []
+        checker.check_file("selftest.md", f"```{lang}\n{code}\n```")
+        hits = [f for f in book.finding_list if f.rule == rule]
+        if expect_hit and not hits:
+            print(f"[FAIL] 判据无牙：{desc} —— 没报出 {rule}")
+            failures += 1
+        elif not expect_hit and hits:
+            print(f"[FAIL] 假阳性：{desc} —— 报了 {hits[0].message}")
+            failures += 1
+        else:
+            print(f"[ ok ] {desc}")
+
+    tqd = chr(34) * 3
+    tpl_code = "extends Node\nvar tpl := " + tqd + "\nvar bad: NonexistentInTplZ = A.b\n" + tqd + "\n"
+    extra_ml = [
+        ("unknown_class", tpl_code, "三引号模板字符串类型标注不泄漏", False),
+        ("unknown_member", tpl_code, "三引号模板字符串成员访问不泄漏", False),
+        ("unknown_member", "extends Node\nvar own_port: int = 1\nfunc f():\n\tself.own_port = 2\n", "self 访问脚本自身成员变量不误报", False),
+    ]
+    for rule, code, desc, expect_hit in extra_ml:
+        book.finding_list = []
+        checker.check_file("selftest.md", "```gdscript\n" + code + "\n```")
+        hits = [f for f in book.finding_list if f.rule == rule]
+        if (expect_hit and not hits) or (not expect_hit and hits):
+            print("[FAIL] " + desc)
+            failures += 1
+        else:
+            print("[ ok ] " + desc)
+    allow_cases = [
+        ("白名单 @file 限定只对指定文件生效", lambda: (
+            (lambda a: a.allows("unknown_member", "Curve.foo", "a.md") and not a.allows("unknown_member", "Curve.foo", "b.md"))(
+                _make_allow({"unknown_member|Curve.foo@a.md": "t"})))),
+        ("白名单不允许裸成员名跨类通配", lambda: (
+            not _make_allow({"unknown_member|Curve.bar": "t"}).allows("unknown_member", "Other.bar", "a.md"))),
+        ("白名单禁止省略 @file 的全局条目", lambda: (
+            not _make_allow({"unknown_member|Curve.global_ban_xyz": "t"}).allows("unknown_member", "Curve.global_ban_xyz", "a.md"))),
+        ("白名单空文件名时不匹配任何条目", lambda: (
+            not _make_allow({"unknown_member|Curve.foo@a.md": "t"}).allows("unknown_member", "Curve.foo", ""))),
+    ]
+    for desc, fn in allow_cases:
+        if fn():
+            print(f"[ ok ] {desc}")
+        else:
+            print(f"[FAIL] 白名单作用域判据失效：{desc}")
+            failures += 1
+    syntax_self_cases = [
+        ("extends Node\nextends Node3D\n", "多条脚本级 extends 判为 error", True, "error"),
+        ("var x = 1\nextends Node\n", "extends 前有普通语句判为 error", True, "error"),
+        ("class_name OkOrderZ\n@export var a: int = 1\nextends Node\n", "class_name 后接变量再 extends 判为 error", True, "error"),
+        ("@tool\nclass_name OkOrder2Z\nextends Node\n", "tool/class_name/extends 合法顺序不误报", False, "error"),
+        ("func a():\n\tpass\nfunc a():\n\tpass\n", "无 extends 块顶层 func 重名被抓", True, "error"),
+        ("extends Node\nclass A:\n\tfunc f():\n\t\tpass\n\tfunc f():\n\t\tpass\n", "内层类内 func 重名被抓", True, "error"),
+        ("extends Node\nclass A:\n\tfunc f():\n\t\tpass\nclass B:\n\tfunc f():\n\t\tpass\n", "不同内层类同名方法不误报", False, "error"),
+        ("extends Node\nfunc f():\n\tpass\nclass A:\n\tfunc f():\n\t\tpass\n", "顶层与内层类同名方法不误报", False, "error"),
+        ("extends Node\nclass_name TwoNamesZ\n", "extends 后单条 class_name 合法不误报", False, "error"),
+        ("class_name AaaZ\nclass_name BbbZ\n", "同一围栏两个顶层 class_name 被抓", True, "error"),
+        ("extends Node\n@export_range(0, 10) var name: int = 1\n", "带参 @export_range 成员遮蔽父类属性被抓", True, "error"),
+        ("extends Node\n@export_range (0, 10) var name: int = 1\n", "注解括号前带空格的合法写法同样参与遮蔽检查", True, "error"),
+        ("class A:\n\textends Node\n\tvar name: String = \"x\"\n", "多行 extends 的内层类成员遮蔽被抓", True, "error"),
+        ("extends Node\nfunc f():\n\tvar name = \"local\"\n", "函数内局部变量同名只是 shadow 警告不报 error", False, "error"),
+        ("extends Node\nfunc f():\n\tvar x = 1 +\n\t\t2\n", "括号外以二元运算符结尾换行（无反斜杠）被抓", True, "error"),
+        ("extends Node\nvar s = \"abc\" +\n\t\"def\"\n", "字符串 + 结尾括号外换行被抓", True, "error"),
+        ("extends Node\nvar x = (1 +\n\t2)\n", "括号内运算符换行合法不误报", False, "error"),
+        ("extends Node\nvar x = 1 + \\\n\t2\n", "反斜杠续行合法不误报", False, "error"),
+        ("extends Node\nfunc f():\n\tpush_warning(\"a\" +\n\t\t\"b\")\n", "函数括号内字符串拼接换行不误报", False, "error"),
+        ("extends Node\nfunc f():\n\tvar t = \"ab\"\n\t\t.length()\n", "括号外点号链式换行被抓", True, "error"),
+        ("class_name RefFooZ\nfunc f():\n\tget_tree()\n", "class_name 无 extends 默认 RefCounted 调 get_tree() 被抓", True, "error"),
+        ("extends Resource\nfunc f():\n\t$n\n", "Resource 子类用 $ 取子节点被抓", True, "error"),
+        ("class_name RefFoo2Z\nfunc f(j: Node):\n\tj.get_tree()\n\tj.queue_free()\n", "限定接收者的 j.get_tree() 在 RefCounted 脚本中不误报", False, "error"),
+        ("func f():\n\tget_tree()\n", "无 class_name/extends 的教学片段用 get_tree() 不误报", False, "error"),
+        ("extends Node\nfunc f():\n\tget_tree()\n", "Node 子类 get_tree() 不误报", False, "error"),
+    ]
+    for code, desc, expect_hit, sev in syntax_self_cases:
+        try:
+            book.finding_list = []
+            rule_syntax(book, [("selftest.md", "```gdscript\n" + code + "\n```")], index)
+            hits = [f for f in book.finding_list if f.rule == "syntax" and f.severity == sev]
+            bad = (expect_hit and not hits) or (not expect_hit and hits)
+        except Exception as exc:
+            bad = True
+            hits = []
+            desc = desc + " (异常: " + str(exc) + ")"
+        if bad:
+            print("[FAIL] syntax 自检: " + desc + (" -> " + hits[0].message if hits else ""))
+            failures += 1
+        else:
+            print("[ ok ] " + desc)
+
+    sb_mini = ["01-a.md", "02-b.md", "03-c.md"]
+
+    def _run_struct(fn):
+        b = Book()
+        fn(b)
+        return b.finding_list
+
+    struct_self_cases = [
+        ("git ls-files 口径拦截本地存在但未跟踪链接", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "[x](.audit-tmp/untracked_target_xyz.md)", tracked={"README.md"})), True),
+        ("行内代码中的伪链接不检查", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "`[x](missing_inline.md)`", tracked={"README.md"})), False),
+        ("围栏代码中的伪链接不检查", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "```\n[x](missing_fence.md)\n```", tracked={"README.md"})), False),
+        ("尖括号包裹链接目标合法解析", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "[x](<articles/01-a.md>)", tracked={"README.md", "articles/01-a.md"})), False),
+        ("尖括号自动链接本地文件不存在被抓", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "<articles/missing_auto.md>", tracked={"README.md"})), True),
+        ("尖括号自动链接外部 URL 不检查", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "<https://example.com/missing_auto.md>", tracked={"README.md"})), False),
+        ("URL 编码路径解码后核对", lambda: _run_struct(lambda b: check_local_links(b, "README.md", "[x](articles/01%2Da.md)", tracked={"README.md", "articles/01-a.md"})), False),
+        ("表格行内代码含竖线不计列", lambda: _run_struct(lambda b: check_table_columns(b, "01-a.md", "| A | B |\n| --- | --- |\n| `x|y` | 2 |")), False),
+        ("表格转义竖线不计列", lambda: _run_struct(lambda b: check_table_columns(b, "01-a.md", "| A | B |\n| --- | --- |\n| x \\| y | 2 |")), False),
+        ("表格真实少列被抓", lambda: _run_struct(lambda b: check_table_columns(b, "01-a.md", "| A | B |\n| --- | --- |\n| only_one |")), True),
+        ("正常 H1 与层级不误报", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "# 第 1 篇：A\n\n## 一、X\n\n### 1.1 Y\n")), False),
+        ("缺 H1 被抓", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "## 一、X\n")), True),
+        ("两个 H1 被抓", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "# 第 1 篇：A\n# 第二个标题\n")), True),
+        ("H1 篇号与文件名不一致被抓", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "# 第 2 篇：A\n")), True),
+        ("附录 H1 格式合法", lambda: _run_struct(lambda b: check_article_h1_headings(b, "appendix-a-glossary.md", "# 附录 A：术语表\n")), False),
+        ("标题跳级被抓", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "# 第 1 篇：A\n\n## 一、X\n\n#### 跳级\n")), True),
+        ("代码块内井号注释不算标题跳级", lambda: _run_struct(lambda b: check_article_h1_headings(b, "01-a.md", "# 第 1 篇：A\n\n## 一、X\n\n```gdscript\n# 注释\n### 注释\n```\n")), False),
+        ("前置元信息齐全不误报", lambda: _run_struct(lambda b: check_front_matter(b, "01-a.md", "> **本章导读**：导读\n> **本卷定位**: 第一卷\n> **前置知识**：无\n> **难度**：入门\n")), False),
+        ("前置知识为空被抓", lambda: _run_struct(lambda b: check_front_matter(b, "01-a.md", "> **本章导读**：导读\n> **本卷定位**: 第一卷\n> **前置知识**：\n> **难度**：入门\n")), True),
+        ("缺本章导读被抓", lambda: _run_struct(lambda b: check_front_matter(b, "01-a.md", "> **本卷定位**: 第一卷\n> **前置知识**：无\n> **难度**：入门\n")), True),
+        ("难度等级写法同样认可且值非空", lambda: _run_struct(lambda b: check_front_matter(b, "01-a.md", "> **本章导读**：导读\n> **本卷定位**: 第一卷\n> **前置知识**：无\n> **难度等级**：进阶\n")), False),
+        ("附录不要求前置元信息", lambda: _run_struct(lambda b: check_front_matter(b, "appendix-a-glossary.md", "# 附录 A\n")), False),
+        ("prev/next 与侧边栏顺序一致不误报", lambda: _run_struct(lambda b: check_prev_next(b, "02-b.md", "**上一篇**: [1](/articles/01-a.md)\n**下一篇**: [3](03-c.md)\n", sb_mini)), False),
+        ("prev/next 指向错误邻居被抓", lambda: _run_struct(lambda b: check_prev_next(b, "02-b.md", "**上一篇**: [3](/articles/03-c.md)\n**下一篇**: [3](/articles/03-c.md)\n", sb_mini)), True),
+        ("首篇不应有上一篇链接", lambda: _run_struct(lambda b: check_prev_next(b, "01-a.md", "**上一篇**: [0](00-x.md)\n**下一篇**: [2](02-b.md)\n", sb_mini)), True),
+        ("篇末真实小节标题检查（纯文字提及不算）", lambda: _run_struct(lambda b: check_tail_sections(b, "02-b.md", "正文提到延伸阅读\n**Godot 版本**: 4.x\n")), True),
+        ("篇末小节齐全不误报", lambda: _run_struct(lambda b: check_tail_sections(b, "02-b.md", "## 🔗 延伸阅读\n- x\n\n**Godot 版本**: 4.x\n")), False),
+        ("parse_sidebar 解析卷标题与文章顺序", lambda: parse_sidebar("* [首页](/README.md)\n* **第一卷：A**\n* [1. x](/articles/01-a.md)\n* **附录**\n* [附录 A](/articles/appendix-a-glossary.md)\n")[1] == [("第一卷：A", ["01-a.md"]), ("附录", ["appendix-a-glossary.md"])], True),
+    ]
+    for desc, fn, expect_hit in struct_self_cases:
+        try:
+            res = fn()
+            got_hit = (len(res) > 0) if isinstance(res, list) else bool(res)
+            bad = (got_hit != expect_hit)
+        except Exception as exc:
+            bad = True
+            desc = desc + " (异常: " + str(exc) + ")"
+        if bad:
+            print("[FAIL] structure 自检: " + desc)
+            failures += 1
+        else:
+            print("[ ok ] " + desc)
+
+    st_s = {"articles": 3, "numbered": 2, "appendices": 1, "cjk": 212131, "code_lines": 12345, "blocks": 40, "blocks_lang": 38, "ascii_box": 12, "tables": 34}
+    sg_s = [("第一卷：测试卷", ["01-a.md", "02-a.md"]), ("附录", ["appendix-a-x.md"])]
+    rm_s = "\n".join([
+        "**总字数**: 正文中文字约 21.2 万字",
+        "**代码量**: 12,345 行",
+        "**图表数**: 12 张 ASCII 示意图 + 34 张表格",
+        "**文章数**: 3 篇（2 篇编号文章 + 1 个附录）",
+        "| **正文中文字数** | 约 212,131 字 |",
+        "| **代码行数** | 12,345 行 |",
+        "| **代码块数** | 40 个 |",
+        "| **示意图 / 表格** | 12 / 34 |",
+        "| **文章篇数** | 3 |",
+        "## 目录",
+        "### 第一卷：测试卷（2 篇）",
+        "1. A",
+        "2. B",
+        "### 附录",
+        "- 附录 A",
+    ])
+    cv_s = "\n".join([
+        "- 3 篇技术文档（2 篇编号文章 + 1 个附录）",
+        "- 正文中文字约 21.2 万字",
+        "- 12,345 行代码（40 个代码块）",
+        "- 12 张示意图 + 34 张表格",
+    ])
+    t68_s = "\n".join([
+        "- **总文章数**: 2 篇编号文章 + 1 个附录（共 3 个文件）",
+        "- **总字数**: 正文中文约 21.2 万字",
+        "- **代码量**: 12,345 行",
+        "- **图表**: 12 张 ASCII 示意图 + 34 张表格",
+        "### 分类统计",
+        "| 部分 | 篇数 |",
+        "|------|-----:|",
+        "| 第一卷：测试卷 | 2 |",
+        "| 附录 | 1 |",
+        "| **合计（2 编号 + 1 附录 = 3 文件）** | **3** |",
+    ])
+    stats_self_cases = [
+        ("合法 README 与封面统计不误报", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s, cv_s, sg_s)), False),
+        ("约 X 万字与精确字数都查（不短路）", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s.replace("21.2 万", "21.1 万"), cv_s, sg_s)), True),
+        ("表格精确字数偏差被抓", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s.replace("212,131", "212,130"), cv_s, sg_s)), True),
+        ("封面示意图无 ASCII 字样也检查", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s, cv_s.replace("12 张示意图", "13 张示意图"), sg_s)), True),
+        ("代码块数 blocks 偏差被抓", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s.replace("40 个", "41 个"), cv_s, sg_s)), True),
+        ("封面缺代码块数读数被抓", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s, cv_s.replace("（40 个代码块）", ""), sg_s)), True),
+        ("README 卷标题声明篇数与列表条数不符被抓", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s.replace("（2 篇）", "（3 篇）"), cv_s, sg_s)), True),
+        ("README 附录组无篇数声明允许通过", lambda: _run_struct(lambda b: check_stats_readings(b, st_s, rm_s, cv_s, sg_s)), False),
+        ("68 统计块合法不误报", lambda: _run_struct(lambda b: check_68_stats(b, t68_s, st_s, sg_s)), False),
+        ("68 分类统计行与侧边栏不符被抓", lambda: _run_struct(lambda b: check_68_stats(b, t68_s.replace("第一卷：测试卷 | 2", "第一卷：测试卷 | 3"), st_s, sg_s)), True),
+        ("68 合计与文章总数不符被抓", lambda: _run_struct(lambda b: check_68_stats(b, t68_s.replace("**3**", "**4**"), st_s, sg_s)), True),
+        ("68 代码量漂移被抓", lambda: _run_struct(lambda b: check_68_stats(b, t68_s.replace("12,345", "12,340"), st_s, sg_s)), True),
+        ("自报字数偏差 10% 内通过", lambda: _run_struct(lambda b: check_article_self_wordcount(b, "a.md", ("字" * 2000) + "\n*字数：约 2,100 字（不含代码块）*")), False),
+        ("自报字数偏差超 10% 被抓", lambda: _run_struct(lambda b: check_article_self_wordcount(b, "a.md", ("字" * 2000) + "\n*字数：约 3,000 字（不含代码块）*")), True),
+        ("自报字数标签重复被抓", lambda: _run_struct(lambda b: check_article_self_wordcount(b, "a.md", ("字" * 2000) + "\n*字数：约 2,000 字（不含代码块）（不含代码块）*")), True),
+        ("两条自报字数被抓", lambda: _run_struct(lambda b: check_article_self_wordcount(b, "a.md", ("字" * 2000) + "\n*字数：约 2,000 字（不含代码块）*\n*字数：约 2,000 字（不含代码块）*")), True),
+        ("无自报字数尾注不强制要求", lambda: _run_struct(lambda b: check_article_self_wordcount(b, "a.md", ("字" * 2000))), False),
+    ]
+    for desc, fn, expect_hit in stats_self_cases:
+        try:
+            res = fn()
+            got_hit = (len(res) > 0)
+            bad = (got_hit != expect_hit)
+        except Exception as exc:
+            bad = True
+            desc = desc + " (异常: " + str(exc) + ")"
+        if bad:
+            print("[FAIL] stats 自检: " + desc)
+            failures += 1
+        else:
+            print("[ ok ] " + desc)
+
+    t9_h1_map = {1: "Godot 引擎概述", 11: "Godot 渲染架构概述", 23: "Godot 物理架构概述"}
+    t9_self_cases = [
+        ("前置知识首处写第 23 章被抓",
+         lambda: _run_struct(lambda b: check_prereq_refs(b, "24-a.md", "> **前置知识**: 第 23 章 Godot 物理架构概述\n", t9_h1_map)), True),
+        ("前置知识篇引用正确且内部小节保留章不误报",
+         lambda: _run_struct(lambda b: check_prereq_refs(b, "14-a.md", "> **前置知识**：第 11 篇《Godot 渲染架构概述》第 8 章「渲染线程模型与帧管线」。\n", t9_h1_map)), False),
+        ("前置知识书名号标题与目标 H1 不符被抓",
+         lambda: _run_struct(lambda b: check_prereq_refs(b, "14-a.md", "> **前置知识**：第 11 篇《Godot 渲染架构总览》第 8 章\n", t9_h1_map)), True),
+        ("前置知识引用不存在篇号被抓",
+         lambda: _run_struct(lambda b: check_prereq_refs(b, "14-a.md", "> **前置知识**：第 99 篇《不存在》\n", t9_h1_map)), True),
+        ("无前置知识行时不由该函数重复报（由 check_front_matter 负责）",
+         lambda: _run_struct(lambda b: check_prereq_refs(b, "14-a.md", "# 第 14 篇：X\n", t9_h1_map)), False),
+        ("本书基线是 4.3 被抓",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "本书基线是 4.3，所以写 4.3。")), True),
+        ("本文基线是 4.3 被抓",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "**本文基线是 4.3**；后续看编辑器。")), True),
+        ("版本基线 Godot 4.3 被抓",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "*本表对应全书版本基线：Godot 4.3（4.x 通用）*")), True),
+        ("4.7.2 冒充当前最新稳定版被抓",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "4.7.2 为当前最新稳定版")), True),
+        ("固定基线 4.7.2 与 4.8 最新稳定版区分不误报",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "本书基线固定为 4.7.2；截至 2026-12 官方当前最新稳定版为 Godot 4.8（2026 年 12 月发布）。")), False),
+        ("历史版本 ABI 对比提 4.3 不误报",
+         lambda: _run_struct(lambda b: check_baseline_consistency(b, "a.md", "针对 4.3 编译的扩展可在 4.4 运行；本书基线 4.7.2 已包含该接口。")), False),
+    ]
+    for desc, fn, expect_hit in t9_self_cases:
+        try:
+            res = fn()
+            bad = ((len(res) > 0) != expect_hit)
+        except Exception as exc:
+            bad = True
+            desc = desc + " (异常: " + str(exc) + ")"
+        if bad:
+            print("[FAIL] Task 9 自检: " + desc)
+            failures += 1
+        else:
+            print("[ ok ] " + desc)
+
+    # Task Final 新增判据自检（评审修复项）
+    extra_final_cases = []
+
+    def _prepass_clean_names():
+        c_local = ApiChecker(index, empty_allow, Book())
+        c_local.prepass([
+            ("a.md", '```gdscript\nextends Node\n# class_name FakeFromCommentZ\nvar s := "class_name FakeFromStrZ"\n```\n'),
+            ("b.md", '```gdscript\nclass_name RealCustomClassZ\nextends Node\n```\n'),
+        ])
+        return c_local.user_classes
+
+    try:
+        u_names = _prepass_clean_names()
+        extra_final_cases.append(("prepass 忽略注释与字符串里的假 class_name",
+                                  "FakeFromCommentZ" not in u_names and "FakeFromStrZ" not in u_names and "RealCustomClassZ" in u_names, True))
+    except Exception:
+        extra_final_cases.append(("prepass 忽略注释与字符串里的假 class_name", False, True))
+
+    def _run_api_on_blocks(articles_txt):
+        b_local = Book()
+        c_local = ApiChecker(index, empty_allow, b_local)
+        c_local.prepass(articles_txt)
+        for nm, tx in articles_txt:
+            c_local.check_file(nm, tx)
+        return [f for f in b_local.finding_list if f.rule == "unknown_class"]
+
+    try:
+        hits_ext = _run_api_on_blocks([
+            ("a.md", '```gdscript\nextends Node\n# class_name FakeFromCommentZ\n```\n'),
+            ("b.md", '```gdscript\nvar x: FakeFromCommentZ = null\n```\n'),
+        ])
+        extra_final_cases.append(("注释里提过的类名在另一文件类型标注仍按未知类报错", len(hits_ext) >= 1, True))
+    except Exception:
+        extra_final_cases.append(("注释里提过的类名在另一文件类型标注仍按未知类报错", False, True))
+
+    def _cpp_hits(code):
+        b_local = Book()
+        c_local = ApiChecker(index, empty_allow, b_local)
+        c_local.prepass([])
+        sc = build_scope([("cpp", code, 1)])
+        c_local.check_cpp("cpp_self.md", code, 1, sc)
+        return [f for f in b_local.finding_list if f.rule == "unknown_class"]
+
+    try:
+        extra_final_cases.append(("C++ // 行注释里的 godot:: 假类名不报 unknown_class",
+                                  len(_cpp_hits("// godot::FakeCppInLineComment\nint x = 0;\n")) == 0, True))
+        extra_final_cases.append(("C++ /* */ 块注释里的 godot:: 假类名不报 unknown_class",
+                                  len(_cpp_hits("/* godot::FakeCppInBlockComment */\nint x = 0;\n")) == 0, True))
+        extra_final_cases.append(("C++ 真实代码里的 godot:: 假类名仍报 unknown_class",
+                                  len(_cpp_hits("godot::FakeCppRealCodeType z;\n")) >= 1, True))
+        extra_final_cases.append(("C++ 行字符串字面量里含 // 不把后续代码误当注释截断",
+                                  len(_cpp_hits('const char* u = "http://example"; godot::FakeAfterStringType w;\n')) >= 1, True))
+    except Exception:
+        extra_final_cases.append(("C++ 注释/字符串剥离自检可执行", False, True))
+
+    def _cs_hits(code):
+        b_local = Book()
+        c_local = ApiChecker(index, empty_allow, b_local)
+        c_local.prepass([])
+        sc = build_scope([("csharp", code, 1)])
+        c_local.check_csharp("cs_self.md", code, 1, sc)
+        return [f for f in b_local.finding_list if f.rule == "unknown_member"]
+
+    try:
+        extra_final_cases.append(("C# 注释里调不存在方法不报 unknown_member",
+                                  len(_cs_hits("// var l = new DirectionalLight3D();\n// l.NoSuchCsInComment();\nclass P : Node { }\n")) == 0, True))
+        extra_final_cases.append(("C# 字符串里调不存在方法文本不泄漏报错",
+                                  len(_cs_hits('class P : Node { string s = "l.NoSuchCsInString()"; }\n')) == 0, True))
+        extra_final_cases.append(("C# 真实代码调不存在方法仍报 unknown_member",
+                                  len(_cs_hits("class P : Node { void M() { var l = new DirectionalLight3D(); l.NoSuchCsRealCode(); } }\n")) >= 1, True))
+    except Exception:
+        extra_final_cases.append(("C# 注释/字符串剥离自检可执行", False, True))
+
+    def _rules_ok(arg, expected):
+        try:
+            return parse_rules_arg(arg) == expected
+        except Exception:
+            return False
+
+    def _rules_raises(arg):
+        try:
+            parse_rules_arg(arg)
+            return False
+        except ValueError:
+            return True
+        except Exception:
+            return False
+
+    extra_final_cases.append(("--rules 合法列表解析正确", _rules_ok("api, syntax", {"api", "syntax"}), True))
+    extra_final_cases.append(("--rules all 返回全部 5 组规则", _rules_ok("all", {"structure", "syntax", "api", "stats", "perf"}), True))
+    extra_final_cases.append(("--rules 拼错规则名抛 ValueError", _rules_raises("not_a_rule"), True))
+    extra_final_cases.append(("--rules 空串或空白列表抛 ValueError", _rules_raises("  ,  "), True))
+    extra_final_cases.append(("--rules 部分正确部分拼错仍拒绝", _rules_raises("api,not_a_rule"), True))
+
+    for desc, got, exp in extra_final_cases:
+        if got == exp:
+            print("[ ok ] " + desc)
+        else:
+            print("[FAIL] Final 自检: " + desc)
+            failures += 1
+
+    total_checks = len(SELFTEST_CASES) + len(extra_cases) + len(extra_ml) + len(allow_cases) + len(syntax_self_cases) + len(struct_self_cases) + len(stats_self_cases) + len(t9_self_cases) + len(extra_final_cases)
+
+    print(f"\n自检: {total_checks - failures}/{total_checks} 通过")
     return 1 if failures else 0
+
+
+VALID_RULES = frozenset({"structure", "syntax", "api", "stats", "perf"})
+
+
+def parse_rules_arg(arg: str) -> set:
+    if not isinstance(arg, str):
+        raise ValueError("--rules 参数必须是字符串")
+    if arg.strip() == "all":
+        return set(VALID_RULES)
+    parts = [p.strip() for p in arg.split(",") if p.strip()]
+    if not parts:
+        raise ValueError("--rules 不能为空（可选 all 或 structure,syntax,api,stats,perf 的逗号分隔组合）")
+    unknown = sorted(set(parts) - VALID_RULES)
+    if unknown:
+        raise ValueError(f"--rules 含未知规则组 {unknown}（可选 all 或 {sorted(VALID_RULES)}）")
+    return set(parts)
 
 
 # --------------------------------------------------------------------------- #
@@ -1336,8 +2799,19 @@ def main() -> int:
                     help="逗号分隔: structure,syntax,api,stats,perf")
     ap.add_argument("--selftest", action="store_true", help="只跑判据自检")
     ap.add_argument("--report", default="", help="把结果写入文件")
-    ap.add_argument("--strict", action="store_true", help="warning 也算失败")
+    ap.add_argument("--strict", action="store_true", help="warning 也算失败（error 或 warning 非 0 即返回退出码 1）")
+    ap.add_argument("--update-stats", action="store_true",
+                    help="把实测统计写回 README/_cover/68 与自报字数尾注后退出（默认门禁只读不写）")
     args = ap.parse_args()
+
+    if args.update_stats:
+        arts_u = read_articles(ARTICLES)
+        st_u = compute_stats(arts_u)
+        sb_u = os.path.join(ROOT, "_sidebar.md")
+        sg_u = parse_sidebar(io.open(sb_u, encoding="utf-8").read())[1] if os.path.exists(sb_u) else []
+        changed_u = update_stats_files(st_u, arts_u, sg_u)
+        print("统计读数已同步：" + ("、".join(changed_u) if changed_u else "无需修改（已是最新）"))
+        return 0
 
     if not os.path.exists(INDEX_PATH):
         print(f"缺少类参考索引: {INDEX_PATH}", file=sys.stderr)
@@ -1348,9 +2822,11 @@ def main() -> int:
     if args.selftest:
         return run_selftest(index, allow)
 
-    rules = {"structure", "syntax", "api", "stats", "perf"} if args.rules == "all" else set(
-        r.strip() for r in args.rules.split(",")
-    )
+    try:
+        rules = parse_rules_arg(args.rules)
+    except ValueError as exc:
+        print(f"--rules 参数错误：{exc}", file=sys.stderr)
+        return 2
     articles = read_articles(ARTICLES)
     book = Book()
     stats = None

@@ -1,7 +1,7 @@
 # 第 59 篇：3D 音频和动态音频系统
 
 > **本卷定位**: 第五卷 音频系统（6 篇）  
-> **前置知识**: 第 48 章 音频效果器  
+> **前置知识**: 第 48 篇 音频效果器  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -108,7 +108,7 @@ func _ready():
     # ⑦ 区域混响：哪些 Area3D 层会影响这个播放器
     area_mask = 1
 
-func set_attenuation_model(model: int) -> void:
+func apply_attenuation_model(model: int) -> void:
     # 四种衰减模型（枚举 AudioStreamPlayer3D.AttenuationModel）：
     #   ATTENUATION_INVERSE_DISTANCE        线性反比
     #   ATTENUATION_INVERSE_SQUARE_DISTANCE  平方反比（最接近物理直觉）
@@ -116,7 +116,7 @@ func set_attenuation_model(model: int) -> void:
     #   ATTENUATION_DISABLED                 不随距离衰减（仍保留声像）
     attenuation_model = model
 
-func set_doppler_tracking(mode: int) -> void:
+func apply_doppler_tracking(mode: int) -> void:
     # 多普勒的计算步进（枚举 AudioStreamPlayer3D.DopplerTracking）：
     #   DOPPLER_TRACKING_DISABLED      关闭
     #   DOPPLER_TRACKING_IDLE_STEP     每个处理帧（_process）计算
@@ -707,11 +707,11 @@ func apply_audio_lod(player: AudioStreamPlayer3D, lod: LODLevel):
 
 ---
 
-**上一篇**: [第 48 篇：音频效果器](/articles/48-audio-effects.md)
+**上一篇**: [第 48 篇：音频效果器](/articles/48-audio-effects.md)  
 **下一篇**: [第 62 篇：音频分析和语音系统](/articles/62-audio-analysis-and-voice.md)
 
 ---
 
 *写作时间：2026-03-21*  
-*字数：约 1,200 字（不含代码块）（不含代码块）*  
+*字数：约 1,200 字（不含代码块）*  
 *状态：✅ 完成*

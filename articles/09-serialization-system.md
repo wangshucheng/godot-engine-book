@@ -2,6 +2,7 @@
 
 > **本章导读**：Godot 的序列化建立在 **Variant** 这个动态类型系统上，理解 Variant 就理解了场景文件、`.tres`、`.res` 与网络字节流。
 > 本章讲清 Variant 的类型表与转换规则、属性系统与 `PropertyInfo`、场景与资源的两种存储格式的差别、如何用 `_get_property_list` / `_set` / `_get` 实现自定义序列化，以及自定义 `ResourceFormatLoader` / `ResourceFormatSaver` 的入口。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：第 7 篇《Godot 资源系统深度解析》
 > **难度**：进阶。
 
@@ -332,7 +333,7 @@ shape = SubResource("SphereShape3D_body")
 > ⚠️ 这个示例里有三处很容易写错的地方：
 >
 > 1. **`SubResource()` 引用必须先有定义**。`mesh = SubResource("SphereMesh")` 只有在文件里存在 `[sub_resource type="SphereMesh" id="SphereMesh"]` 块时才有效，否则加载会直接失败。
-> 2. **`material/0` 是"属性路径"写法，表示数组的第 0 个元素**，它的类型由属性本身决定——`MeshInstance3D.material` 是 `Material` 数组，**不能**塞进一个 `Texture2D`。把纹理挂到网格上，正确路径是"先建一个 `StandardMaterial3D` 子资源，用它的 `albedo_texture` 引用纹理，再让 `SphereMesh.material` 指向这个材质子资源"。
+> 2. **`material/0` 是"属性路径"写法，表示数组的第 0 个元素**，它的类型由属性本身决定——`ArrayMesh` 的每个表面各有一份 `Material`（序列化成 `material/0`、`material/1`…），`PrimitiveMesh.material` 则是单个 `Material`，两者都**不能**塞进一个 `Texture2D`；`MeshInstance3D` 本身并没有 `material` 属性，它只管 `mesh`、`material_override` 与 `surface_material_override/<i>`。把纹理挂到网格上，正确路径是"先建一个 `StandardMaterial3D` 子资源，用它的 `albedo_texture` 引用纹理，再让 `SphereMesh.material` 指向这个材质子资源"。
 > 3. **`load_steps` 是给加载器看的资源计数提示**。4.7.2 的 `ResourceFormatSaverTextInstance::save()` 里写得很直白：`int load_steps = saved_resources.size() + external_resources.size();`——即**子资源数 + 外部资源数**，并且只有 `load_steps > 1` 时才会写进文件头。上面这个示例是 2 个外部资源 + 3 个子资源 = 5。
 
 ### 4.2 .tres 格式（资源）
@@ -475,6 +476,8 @@ func load_from_json(path: String) -> Error:
 
 ```csharp
 // Unity - 序列化
+using UnityEngine;
+
 [System.Serializable]
 public class PlayerData {
     public string name;
@@ -597,7 +600,7 @@ func validate() -> bool:
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [保存与加载资源](https://docs.godotengine.org/en/stable/tutorials/io/saving_and_loading_resources.html)、[自定义资源格式](https://docs.godotengine.org/en/stable/tutorials/io/custom_resource_formats.html)
+- **官方文档**: [运行时文件加载与保存](https://docs.godotengine.org/en/stable/tutorials/io/runtime_file_loading_and_saving.html)、[自定义资源格式加载器](https://docs.godotengine.org/en/stable/engine_details/engine_api/custom_resource_format_loaders.html)
 - **类参考**: [ResourceSaver](https://docs.godotengine.org/en/stable/classes/class_resourcesaver.html)、[ResourceLoader](https://docs.godotengine.org/en/stable/classes/class_resourceloader.html)、[ResourceFormatLoader](https://docs.godotengine.org/en/stable/classes/class_resourceformatloader.html)
 - **源码位置**: `core/io/resource_saver.cpp`、`core/io/resource_loader.cpp`
 
@@ -610,7 +613,7 @@ func validate() -> bool:
 
 ---
 
-**上一篇**: [第 8 篇：Godot 文件系统与跨平台架构](/articles/08-filesystem-platform.md)
+**上一篇**: [第 8 篇：Godot 文件系统与跨平台架构](/articles/08-filesystem-platform.md)  
 **下一篇**: [第 10 篇：Godot 跨平台架构详解](/articles/10-cross-platform-architecture.md)
 
 ---

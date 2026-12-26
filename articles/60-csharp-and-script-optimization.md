@@ -1,7 +1,7 @@
 # 第 60 篇：C# 集成和脚本性能优化
 
-> **本卷定位**: 第七卷 脚本系统（5 篇）  
-> **前置知识**: 第 55 章 GDScript 进阶  
+> **本卷定位**: 第七卷 脚本系统（4 篇）  
+> **前置知识**: 第 55 篇 GDScript 进阶  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -105,16 +105,21 @@ public partial class PlayerController : CharacterBody2D
         // 获取输入
         var direction = Input.GetAxis("ui_left", "ui_right");
         
+        // Vector2 是值类型，Velocity 属性返回的是副本：先拷到局部变量修改，最后整体赋回 Velocity
+        // （不能直接写 Velocity += ... 或 Velocity.X = ...，C# 会报 CS1612）
+        var velocity = Velocity;
+
         // 应用重力
         if (!IsOnFloor())
-            Velocity += new Vector2(0, (float)ProjectSettings.GetSetting("physics/2d/default_gravity")) * (float)delta;
-        
+            velocity += new Vector2(0, (float)ProjectSettings.GetSetting("physics/2d/default_gravity")) * (float)delta;
+
         // 跳跃
         if (Input.IsActionJustPressed("ui_accept") && IsOnFloor())
-            Velocity = new Vector2(Velocity.X, JumpVelocity);
-        
+            velocity.Y = JumpVelocity;
+
         // 移动
-        Velocity.X = direction * Speed;
+        velocity.X = direction * Speed;
+        Velocity = velocity;
         MoveAndSlide();
     }
     
@@ -252,12 +257,15 @@ public partial class PlayerController : CharacterBody2D
 // C# 调用 GDScript
 using Godot;
 
-public class GameManager : Node
+public partial class GameManager : Node
 {
     public void CallGDScript()
     {
         var gdScript = GD.Load<GDScript>("res://GameLogic.gd");
-        var instance = gdScript.New();
+        // GDScript.New() 返回 Variant，需用 As<Node>()（或 As<GodotObject>()）转成对象引用后才能 Call/Get
+        var instance = gdScript.New().As<Node>();
+        if (instance == null)
+            return;
         
         // 调用 GDScript 方法
         instance.Call("StartGame");
@@ -275,8 +283,9 @@ public class GameManager : Node
 using Godot;
 using System.Collections.Generic;
 
-public class DataExchange : Node
+public partial class DataExchange : Node
 {
+    // 注：GDScript.New() 返回 Variant，统一用 .As<Node>() 取回 Node 引用后再 Call
     // 传递基本类型
     public void PassPrimitives()
     {
@@ -285,8 +294,8 @@ public class DataExchange : Node
         string text = "Hello";
         Vector3 position = new Vector3(1, 2, 3);
         
-        var gdScript = GD.Load<GDScript>("res://Receiver.gd").New();
-        gdScript.Call("ReceiveData", number, pi, text, position);
+        var receiver = GD.Load<GDScript>("res://Receiver.gd").New().As<Node>();
+        receiver.Call("ReceiveData", number, pi, text, position);
     }
     
     // 传递数组
@@ -295,8 +304,8 @@ public class DataExchange : Node
         int[] numbers = new int[] { 1, 2, 3, 4, 5 };
         string[] names = new string[] { "Alice", "Bob", "Charlie" };
         
-        var gdScript = GD.Load<GDScript>("res://Receiver.gd").New();
-        gdScript.Call("ReceiveArrays", numbers, names);
+        var receiver = GD.Load<GDScript>("res://Receiver.gd").New().As<Node>();
+        receiver.Call("ReceiveArrays", numbers, names);
     }
     
     // 传递字典
@@ -309,8 +318,8 @@ public class DataExchange : Node
             ["health"] = 100.0f
         };
         
-        var gdScript = GD.Load<GDScript>("res://Receiver.gd").New();
-        gdScript.Call("ReceiveDictionary", dict);
+        var receiver = GD.Load<GDScript>("res://Receiver.gd").New().As<Node>();
+        receiver.Call("ReceiveDictionary", dict);
     }
     
     // 传递 Godot 对象
@@ -318,8 +327,8 @@ public class DataExchange : Node
     {
         var player = GetNode<CharacterBody2D>("Player");
         
-        var gdScript = GD.Load<GDScript>("res://Receiver.gd").New();
-        gdScript.Call("ReceiveObject", player);
+        var receiver = GD.Load<GDScript>("res://Receiver.gd").New().As<Node>();
+        receiver.Call("ReceiveObject", player);
     }
 }
 ```
@@ -484,15 +493,25 @@ func _print_statistics():
             data["total_time"] / 1000.0
         ])
 
-# 使用示例
-func update_game_logic():
-    $ScriptProfiler.start_profile("update_enemies")
+# 使用示例（直接调用本分析器自身接口）
+func update_game_logic() -> void:
+    start_profile("update_enemies")
     _update_enemies()
-    $ScriptProfiler.end_profile("update_enemies")
-    
-    $ScriptProfiler.start_profile("update_physics")
+    end_profile("update_enemies")
+
+    start_profile("update_physics")
     _update_physics()
-    $ScriptProfiler.end_profile("update_physics")
+    end_profile("update_physics")
+
+func _update_enemies() -> void:
+    for e in get_tree().get_nodes_in_group("enemies"):
+        if e.has_method("tick_ai"):
+            e.call("tick_ai")
+
+func _update_physics() -> void:
+    for b in get_tree().get_nodes_in_group("custom_physics"):
+        if b.has_method("tick_body"):
+            b.call("tick_body")
 ```
 
 ### 3.2 常见性能陷阱
@@ -512,130 +531,159 @@ func update_game_logic():
 ```
 
 ```gdscript
-# ❌ 错误示例：每帧创建对象
-func _process(delta):
-    var temp_array = []  # 每帧创建
+extends Node
+
+# 1. 对象创建与字符串拼接对比
+# ❌ 不推荐：每次调用都创建临时数组
+func process_allocating_each_frame() -> void:
+    var temp_array: Array = []
     for i in range(100):
         temp_array.append(i)
-    
-    var temp_string = "Result: " + str(temp_array.size())  # 字符串拼接
+    var temp_string: String = "Result: " + str(temp_array.size())
 
-# ✅ 正确示例：复用对象
+# ✅ 推荐：复用成员数组并用格式化减少拼接
 var cached_array: Array = []
 var cached_string: String = ""
 
-func _process(delta):
-    cached_array.clear()  # 复用数组
+func process_reusing_cached_array() -> void:
+    cached_array.clear()
     for i in range(100):
         cached_array.append(i)
-    
-    cached_string = "Result: %d" % cached_array.size()  # 格式化字符串
+    cached_string = "Result: %d" % cached_array.size()
 
-# ❌ 错误示例：每帧 get_node
-func _process(delta):
-    var player = get_node("Player")
-    player.position += Vector2.RIGHT
+# 2. 节点查找缓存对比
+# ❌ 不推荐：每次移动都 get_node 查找（且 get_node 返回 Node，需转成 Node2D 才有 position）
+func move_player_uncached() -> void:
+    var p := get_node("Player") as Node2D
+    if p:
+        p.position += Vector2.RIGHT
 
-# ✅ 正确示例：缓存节点引用
+# ✅ 推荐：缓存 Node2D 引用后直接复用
 var player: Node2D
 
-func _ready():
-    player = $Player  # 缓存引用
+func _ready() -> void:
+    player = $Player as Node2D
 
-func _process(delta):
-    player.position += Vector2.RIGHT  # 直接使用
+func move_player_cached() -> void:
+    if player:
+        player.position += Vector2.RIGHT
 
-# ❌ 错误示例：信号泄漏
-func _ready():
-    some_node.connect("signal", _on_signal)  # 未断开
+# 3. 信号连接生命周期对比（以 Button.pressed 为例）
+@onready var button: Button = $Button
 
-# ✅ 正确示例：管理信号生命周期
-func _ready():
-    some_node.connect("signal", _on_signal)
+# ❌ 不推荐：不检查是否已连接就重复 connect，再次执行会报重复连接错误
+func connect_button_bad() -> void:
+    button.pressed.connect(_on_button_pressed)
 
-func _exit_tree():
-    some_node.signal_name.disconnect(_on_signal)  # 断开连接
+# ✅ 推荐：先检查 is_connected，离开时对称断开
+func connect_button_good() -> void:
+    if not button.pressed.is_connected(_on_button_pressed):
+        button.pressed.connect(_on_button_pressed)
+
+func _exit_tree() -> void:
+    if is_instance_valid(button) and button.pressed.is_connected(_on_button_pressed):
+        button.pressed.disconnect(_on_button_pressed)
+
+func _on_button_pressed() -> void:
+    pass
 ```
 
 ### 3.3 优化技巧
 
+下面 5 段技巧各自独立，复制时按需放进对应脚本（不要合进同一个 `.gd` 文件里）：
+
 ```gdscript
-# 1. 使用 StringName 代替 String
-var action_name = StringName("ui_accept")  # 只创建一次
+# 使用 StringName 作为动作名并只创建一次
+extends Node
 
-func _process(delta):
-    if Input.is_action_pressed(action_name):  # 快速比较
+var action_name: StringName = &"ui_accept"
+
+func _process(_delta: float) -> void:
+    if Input.is_action_pressed(action_name):
         pass
+```
 
-# 2. 对象池
+**2. 对象池**（注意 `return` 是关键字，不能用作函数名）：
+
+```gdscript
+# 通用对象池：纯数据管理用 RefCounted 即可
 class_name ObjectPool
+extends RefCounted
 
 var pool: Array = []
 var scene: PackedScene
 
-func _init(scene: PackedScene, size: int):
-    self.scene = scene
+func _init(p_scene: PackedScene, size: int) -> void:
+    scene = p_scene
     for i in range(size):
-        var obj = scene.instantiate()
+        var obj := scene.instantiate()
         obj.set_process(false)
         pool.append(obj)
 
-func get() -> Node:
-    if pool.size() > 0:
-        var obj = pool.pop_back()
+func acquire() -> Node:
+    if not pool.is_empty():
+        var obj: Node = pool.pop_back()
         obj.set_process(true)
         return obj
     return scene.instantiate()
 
-func return(obj: Node):
+func release(obj: Node) -> void:
     obj.set_process(false)
     pool.append(obj)
+```
 
-# 3. 批量处理
-func update_all_enemies(delta):
-    var enemies = get_tree().get_nodes_in_group("enemies")
-    
-    # ❌ 错误：逐个处理
-    for enemy in enemies:
-        enemy.update(delta)
-    
-    # ✅ 正确：批量处理
+**3. 批量处理**（用统一批处理函数代替每个敌人各跑一遍）：
+
+```gdscript
+extends Node
+
+func update_all_enemies(delta: float) -> void:
+    var enemies: Array[Node] = get_tree().get_nodes_in_group("enemies")
     _batch_update_enemies(enemies, delta)
 
-# 4. 避免不必要的信号
-# ❌ 错误：每帧发射信号
-func _process(delta):
-    emit_signal("health_changed", health)
+func _batch_update_enemies(enemies: Array[Node], delta: float) -> void:
+    # 统一在一个循环里批量更新，替代分散在各节点里的重复逻辑
+    for enemy in enemies:
+        if enemy.has_method("update"):
+            enemy.call("update", delta)
+```
 
-# ✅ 正确：只在变化时发射
-var last_health: float = -1
+**4. 避免不必要的信号**（只在数值变化时发射）：
 
-func take_damage(amount: float):
+```gdscript
+extends Node
+
+signal health_changed(new_health: float)
+
+var health: float = 100.0
+var last_health: float = -1.0
+
+func take_damage(amount: float) -> void:
     health -= amount
+    # 只在数值变化时发射信号，避免每帧无意义地广播
     if health != last_health:
-        emit_signal("health_changed", health)
+        health_changed.emit(health)
         last_health = health
+```
 
-# 5. 预分配 + 一次遍历
-# ⚠️ GDScript 4 **没有** Python 式的数组推导式（list comprehension）。
-# 写成 `var result = [i * 2 for i in range(100) if i % 2 == 0]`
-# 是**语法错误**（GDScript 解析器里根本没有产生这种表达式的节点），
-# 照抄会直接报 Parse Error。
-# ❌ 错误：动态增长 + 反复扩容
-var result = []
-for i in range(100):
-    if i % 2 == 0:
-        result.append(i * 2)
+**5. 预分配数组 + 一次遍历**
 
-# ✅ 正确：预分配上界 + 按下标写入 + 最后裁剪
-var result: Array[int] = []
-result.resize(50)  # 预分配，避免 Array 在扩容时反复拷贝
-var n := 0
-for i in range(100):
-    if i % 2 == 0:
-        result[n] = i * 2
-        n += 1
-result.resize(n)   # 裁掉未使用的空位
+> ⚠️ GDScript 4 **没有** Python 式的列表推导式（`[x * 2 for x in ...]` 是语法错误）。下面用预分配上界 + 裁剪的写法：
+
+```gdscript
+extends RefCounted
+
+# 预分配上界 + 按下标写入 + 最后裁剪
+func build_even_results() -> Array[int]:
+    var result: Array[int] = []
+    result.resize(50)
+    var n := 0
+    for i in range(100):
+        if i % 2 == 0:
+            result[n] = i * 2
+            n += 1
+    result.resize(n)
+    return result
 ```
 
 ---
@@ -760,6 +808,7 @@ public class PathFinder
 ```csharp
 // C# 示例：复杂数据结构
 using Godot;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -895,12 +944,12 @@ public class InventorySystem
 - 与 GDExtension 的配合
 
 
-**上一篇**: [第 56 篇：资源加载与缓存实战](/articles/56-resource-system.md)
+**上一篇**: [第 56 篇：资源加载与缓存实战](/articles/56-resource-system.md)  
 **下一篇**: [第 58 篇：插件开发](/articles/58-plugin-development.md)
 ---
 
 *写作时间：2026-03-21*  
-*字数：约 2,700 字（不含代码块）（不含代码块）*  
+*字数：约 2,900 字（不含代码块）*  
 *状态：✅ 完成*  
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）

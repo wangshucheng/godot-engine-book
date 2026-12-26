@@ -2,6 +2,7 @@
 
 > **本章导读**：`Object` 是 Godot 所有对象的根，理解它等于理解引擎的另一半。
 > 本章基于 `core/object/object.h` 的真实实现，剖析对象的内存布局、两种所有权模型（手动 `free()` vs 引用计数）、删除流程（`_predelete` / `NOTIFICATION_PREDELETE` / `NOTIFICATION_POSTDELETE`）、以及 RTTI 与反射、属性元数据、通知机制这些「看不见但到处在用」的能力。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：第 4 篇《Godot 内存管理机制深度解析》
 > **难度**：进阶。
 
@@ -501,7 +502,7 @@ Object 类提供：
 
 ---
 
-**上一篇**: [第 4 篇：Godot 内存管理机制深度解析](/articles/04-memory-management.md)
+**上一篇**: [第 4 篇：Godot 内存管理机制深度解析](/articles/04-memory-management.md)  
 **下一篇**: [第 6 篇：Godot 信号系统深度解析](/articles/06-signal-system.md)
 
 ---

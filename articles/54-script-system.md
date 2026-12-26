@@ -1,6 +1,6 @@
 # 第 54 篇：脚本系统
 
-> **本卷定位**: 第七卷 脚本系统（5 篇）  
+> **本卷定位**: 第七卷 脚本系统（4 篇）  
 > **前置知识**: 无  
 > **难度等级**: ⭐⭐⭐ 中级
 
@@ -90,6 +90,8 @@
 # GDScript 变量和类型
 class_name GDScriptVariables
 
+extends RefCounted
+
 # 未标注类型：退化为 Variant（渐进式类型中的"动态"一侧）
 var dynamic_var
 
@@ -104,31 +106,34 @@ var vector2_var: Vector2 = Vector2.ZERO
 var vector3_var: Vector3 = Vector3.ZERO
 var color_var: Color = Color.WHITE
 
-# 类型推断
-var inferred_int = 10  # 推断为 int
-var inferred_float = 3.14  # 推断为 float
-var inferred_string = "hello"  # 推断为 String
+# 类型推断（:= 才触发静态类型推断；= 不加类型标注仍是动态 Variant）
+var inferred_int := 10
+var inferred_float := 3.14
+var inferred_string := "hello"
 
-# 常量
+# 常量（避免用 const PI 遮蔽内置圆周率常量 PI）
 const MAX_VALUE = 100
 const GAME_TITLE = "My Game"
-const PI = 3.14159
+const PI_APPROX = 3.14159
 
 # 枚举
 enum Direction { NORTH, SOUTH, EAST, WEST }
 enum Status { IDLE = 0, RUNNING = 1, JUMPING = 2 }
 
-# 类型转换
-var int_to_float: float = float(10)
-var float_to_int: int = int(3.14)
-var string_to_int: int = int("100")
-var variant_to_type: int = int(some_variant)
+# 类型转换与类型检查：语句必须放在函数体内，不能直接写在类体层
+func demonstrate_conversions() -> void:
+    var int_to_float: float = float(10)
+    var float_to_int: int = int(3.14)
+    var string_to_int: int = int("100")
+    var some_variant: Variant = "42"
+    var variant_to_type: int = int(some_variant)
+    var some_var: Variant = 3
 
-# 类型检查
-if some_var is int:
-    print("Is int")
-if some_var is String:
-    print("Is String")
+    if some_var is int:
+        print("Is int")
+    if some_var is String:
+        print("Is String")
+    print(int_to_float, float_to_int, string_to_int, variant_to_type)
 ```
 
 > **GDScript 4 是渐进式类型（gradual typing），不是"纯动态类型"**。类型标注是**可选**的：标注了的地方走静态类型路径（编译期检查 + 运行时特化，更快）；没标注的地方退化为 `Variant`。所以"用静态类型更快"是个**有条件**的结论——收益只来自你标注过的那些代码路径。跨语言的对比见第 60 篇 §1.1。
@@ -507,10 +512,11 @@ func _ready():
 
 func _process(delta):
     # 好：使用缓存
-    cached_node.do_something()
+    if cached_node and cached_node.has_method("do_something"):
+        cached_node.call("do_something")
     
     # 避免：每次查找
-    # get_node(cached_node_path).do_something()
+    # get_node(cached_node_path).call("do_something")
 
 # 3. 避免不必要的分配
 func optimized_loop():
@@ -631,7 +637,6 @@ func get_weak_reference() -> Object:
 ```gdscript
 # 代码组织优化
 class_name ScriptOrganization
-
 extends Node
 
 # 1. 使用常量定义魔法数字
@@ -643,7 +648,16 @@ const GRAVITY = 9.8
 enum GameState { MENU, PLAYING, PAUSED, GAME_OVER }
 var current_state: GameState = GameState.MENU
 
-# 3. 分组相关函数
+# 3. 导出变量分组：分组注解必须写在它所修饰的 @export 变量之前
+@export_group("Movement")
+@export_subgroup("Speed Settings")
+@export var speed: float = 5.0
+@export var jump_height: float = 3.0
+@export var health: int = 100
+
+@onready var cached_node: Node = get_node("NodePath")
+
+# 4. 分组相关函数
 #region Movement Functions
 
 func move_forward():
@@ -673,23 +687,13 @@ func use_skill():
 
 #endregion
 
-# 4. 使用工具函数
-class_name Utils:
+# 5. 内部工具类：脚本内的类用 class；class_name 只能用于脚本顶部的全局类名
+class Utils:
     static func clamp_value(value: float, min_val: float, max_val: float) -> float:
         return clamp(value, min_val, max_val)
-    
+
     static func lerp_value(from: float, to: float, t: float) -> float:
         return lerp(from, to, t)
-
-# 5. 导出变量用于编辑器配置
-@export var speed: float = 5.0
-@export var jump_height: float = 3.0
-@export var health: int = 100
-
-# 6. 使用注解
-@onready var cached_node = get_node("NodePath")
-@export_group("Movement")
-@export_subgroup("Speed Settings")
 ```
 
 ---
@@ -869,7 +873,7 @@ func print_system_stats():
 
 - **官方文档**: [Godot Scripting](https://docs.godotengine.org/en/stable/tutorials/scripting/index.html)
 - **源码位置**: `modules/gdscript/`
-- **技术博客**: [Godot GDScript Guide](https://godotengine.org/article/gdscript-guide/)
+- **官方博客**: [Optional typing in GDScript](https://godotengine.org/article/optional-typing-gdscript/)
 
 ---
 
@@ -885,13 +889,13 @@ func print_system_stats():
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 800 字（不含代码块）（不含代码块）*  
+*字数：约 800 字（不含代码块）*  
 *状态：✅ 完成*  
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 
-**上一篇**: [第 52 篇：网络优化](/articles/52-network-optimization.md)
+**上一篇**: [第 52 篇：网络优化](/articles/52-network-optimization.md)  
 **下一篇**: [第 55 篇：GDScript 进阶](/articles/55-gdscript-advanced.md)
 ---
 

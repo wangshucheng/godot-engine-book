@@ -2,6 +2,7 @@
 
 > **本章导读**：「一键导出到桌面、移动、Web」背后是一整层平台抽象。
 > 本章梳理 Godot 支持的平台与各自的限制、`OS` / `DisplayServer` / `Engine` 构成的平台抽象层、导出系统的模板机制与项目设置的关系，并与 Unity 的跨平台方案对照。这是第一卷的最后一篇。
+> **本卷定位**: 第一卷 引擎核心架构（11 篇）  
 > **前置知识**：第 8 篇《Godot 文件系统与跨平台架构》
 > **难度**：进阶。
 
@@ -112,21 +113,35 @@ if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
 **Input 类**提供统一的输入处理：
 
 ```gdscript
-# 键盘输入
-if Input.is_key_pressed(KEY_SPACE):
-    jump()
+extends Node
 
-# 鼠标输入
-if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-    shoot()
+func poll_device_inputs(event: InputEvent) -> void:
+	# 键盘输入
+	if Input.is_key_pressed(KEY_SPACE):
+		jump()
 
-# 游戏手柄
-if Input.is_joy_button_pressed(0, JOY_BUTTON_A):
-    action()
+	# 鼠标输入
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		shoot()
 
-# 触摸输入
-if Input.is_action_pressed("touch"):
-    var pos = Input.get_touch_position()
+	# 游戏手柄
+	if Input.is_joy_button_pressed(0, JOY_BUTTON_A):
+		action()
+
+	# 触摸输入：坐标来自 InputEventScreenTouch 事件本身，Input 单例没有 get_touch_position()
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		var pos := touch.position
+		print("触摸位置：", pos)
+
+func jump() -> void:
+	pass
+
+func shoot() -> void:
+	pass
+
+func action() -> void:
+	pass
 ```
 
 ---
@@ -431,17 +446,17 @@ Unity -batchmode -quit -projectPath . \
 - ✅ 统一的 API
 - ✅ 开源免费
 
-### 第一卷完成！
+### 第一卷主体完成！
 
-恭喜！你已经完成了《深入理解 Godot 引擎》第一卷的全部 10 篇文章！
+恭喜！你已经完成了《深入理解 Godot 引擎》第一卷的第 1～10 篇！
 
-**下一步**：第二卷 渲染系统
+**下一步**：输入系统专题（第 53 篇，本卷收尾），之后进入第二卷 渲染系统
 
 ---
 
 ## 🔗 延伸阅读
 
-- **官方文档**: [跨平台发布](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_different.html)、[命令行参数](https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html)
+- **官方文档**: [项目导出与跨平台发布](https://docs.godotengine.org/en/stable/tutorials/export/exporting_projects.html)、[命令行参数](https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html)
 - **类参考**: [OS](https://docs.godotengine.org/en/stable/classes/class_os.html)、[DisplayServer](https://docs.godotengine.org/en/stable/classes/class_displayserver.html)、[ProjectSettings](https://docs.godotengine.org/en/stable/classes/class_projectsettings.html)
 - **源码位置**: `core/os/os.cpp`、`servers/display/display_server.cpp`
 
@@ -454,11 +469,11 @@ Unity -batchmode -quit -projectPath . \
 
 ---
 
-**上一篇**: [第 9 篇：Godot 序列化系统深度解析](/articles/09-serialization-system.md)
+**上一篇**: [第 9 篇：Godot 序列化系统深度解析](/articles/09-serialization-system.md)  
 **下一篇**: [第 53 篇：输入系统](/articles/53-input-system.md)
 
 ---
 
 *如果你觉得这篇文章有帮助，欢迎转发给更多开发者！*
 
-**第一卷 完**
+**第一卷主体（第 1～10 篇）完**

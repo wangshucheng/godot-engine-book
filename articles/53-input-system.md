@@ -106,7 +106,6 @@ func _setup_movement_actions():
     # 设置移动动作
     if not InputMap.has_action("move_forward"):
         InputMap.add_action("move_forward")
-        InputMap.action_add_event("move_forward", InputEventKey.new())
         InputMap.action_add_event("move_forward", _create_key_event(KEY_W))
         InputMap.action_add_event("move_forward", _create_key_event(KEY_UP))
     
@@ -134,12 +133,12 @@ func _setup_combat_actions():
     if not InputMap.has_action("attack"):
         InputMap.add_action("attack")
         InputMap.action_add_event("attack", _create_key_event(KEY_K))
-        InputMap.action_add_event("attack", _create_mouse_button_event(BUTTON_LEFT))
+        InputMap.action_add_event("attack", _create_mouse_button_event(MOUSE_BUTTON_LEFT))
     
     if not InputMap.has_action("skill"):
         InputMap.add_action("skill")
         InputMap.action_add_event("skill", _create_key_event(KEY_J))
-        InputMap.action_add_event("skill", _create_mouse_button_event(BUTTON_RIGHT))
+        InputMap.action_add_event("skill", _create_mouse_button_event(MOUSE_BUTTON_RIGHT))
     
     if not InputMap.has_action("block"):
         InputMap.add_action("block")
@@ -207,9 +206,9 @@ func load_custom_input_map():
             for key in config.get_section_keys(action):
                 # 保存时用 var_to_bytes() 编码过，这里必须用 bytes_to_var() 解码，
                 # 否则读回来的是一串字节而不是 InputEvent 数组。
-                # 第二个参数 allow_objects = true 允许还原 InputEvent 这类对象。
+                # bytes_to_var_with_objects() 允许还原 InputEvent 对象（bytes_to_var 只收 1 参且拒绝对象）。
                 if key == "events":
-                    custom_actions[action][key] = bytes_to_var(config.get_value(action, key), true)
+                    custom_actions[action][key] = bytes_to_var_with_objects(config.get_value(action, key))
                 else:
                     custom_actions[action][key] = config.get_value(action, key)
         
@@ -221,9 +220,8 @@ func save_custom_input_map():
     var config = ConfigFile.new()
     
     for action in custom_actions:
-        # InputEvent 继承自 Resource，序列化时必须开 full_objects = true，
-        # 否则对象会被丢成 null，保存下来的是一份空绑定。
-        config.set_value(action, "events", var_to_bytes(custom_actions[action]["events"], true))
+        # var_to_bytes_with_objects() 保留 Resource 对象数据（var_to_bytes 只收 1 参且不支持完整对象序列化）。
+        config.set_value(action, "events", var_to_bytes_with_objects(custom_actions[action]["events"]))
     
     config.save("user://input_config.ini")
 
@@ -273,84 +271,23 @@ func reset_to_default():
 ### 2.3 输入配置文件
 
 ```gdscript
-# 输入配置文件
-class_name InputConfigFile
-
 extends Node
 
-const CONFIG_PATH = "user://input_settings.json"
+func serialize_event(event: InputEvent) -> Dictionary:
+	var data: Dictionary = {"type": event.get_class()}
 
-func save_input_settings(settings: Dictionary):
-    # 保存输入设置
-    var file = FileAccess.open(CONFIG_PATH, FileAccess.WRITE)
-    if file:
-        file.store_string(JSON.stringify(settings, "  "))
-        file.close()
+	# GDScript 的 is 判断不会自动收窄变量静态类型，取子类属性前先 as 转换
+	if event is InputEventKey:
+		var key_ev := event as InputEventKey
+		data["keycode"] = key_ev.keycode
+	elif event is InputEventMouseButton:
+		var mb_ev := event as InputEventMouseButton
+		data["button_index"] = mb_ev.button_index
+	elif event is InputEventJoypadButton:
+		var jb_ev := event as InputEventJoypadButton
+		data["button_index"] = jb_ev.button_index
 
-func load_input_settings() -> Dictionary:
-    # 加载输入设置
-    if not FileAccess.file_exists(CONFIG_PATH):
-        return {}
-    
-    var file = FileAccess.open(CONFIG_PATH, FileAccess.READ)
-    if file:
-        var text = file.get_as_text()
-        file.close()
-        
-        var json = JSON.new()
-        var error = json.parse(text)
-        if error == OK:
-            return json.data
-    
-    return {}
-
-func apply_input_settings(settings: Dictionary):
-    # 应用输入设置
-    for action_name in settings:
-        var events_data = settings[action_name]
-        
-        if InputMap.has_action(action_name):
-            InputMap.erase_action(action_name)
-        
-        InputMap.add_action(action_name)
-        
-        for event_data in events_data:
-            var event = _deserialize_event(event_data)
-            if event:
-                InputMap.action_add_event(action_name, event)
-
-func _deserialize_event(data: Dictionary) -> InputEvent:
-    # 反序列化事件
-    var event_type = data.get("type", "")
-    
-    match event_type:
-        "InputEventKey":
-            var event = InputEventKey.new()
-            event.keycode = data.get("keycode", 0)
-            return event
-        "InputEventMouseButton":
-            var event = InputEventMouseButton.new()
-            event.button_index = data.get("button_index", 0)
-            return event
-        "InputEventJoypadButton":
-            var event = InputEventJoypadButton.new()
-            event.button_index = data.get("button_index", 0)
-            return event
-    
-    return null
-
-func _serialize_event(event: InputEvent) -> Dictionary:
-    # 序列化事件
-    var data = {"type": event.get_class()}
-    
-    if event is InputEventKey:
-        data["keycode"] = event.keycode
-    elif event is InputEventMouseButton:
-        data["button_index"] = event.button_index
-    elif event is InputEventJoypadButton:
-        data["button_index"] = event.button_index
-    
-    return data
+	return data
 ```
 
 ---
@@ -520,6 +457,8 @@ var axis_deadzone: float = 0.1
 var trigger_threshold: float = 0.5
 
 func _ready():
+    # 4.x 没有 InputEventJoypadConnection：手柄插拔走 Input 的 joy_connection_changed 信号
+    Input.joy_connection_changed.connect(_on_joy_connection_changed)
     # 检测已连接的手柄
     for device in range(8):
         if Input.is_joy_known(device):
@@ -530,8 +469,6 @@ func _input(event):
         _handle_gamepad_button(event)
     elif event is InputEventJoypadMotion:
         _handle_gamepad_motion(event)
-    elif event is InputEventJoypadConnection:
-        _handle_gamepad_connection(event)
 
 func _handle_gamepad_button(event: InputEventJoypadButton):
     var device = event.device
@@ -553,10 +490,8 @@ func _handle_gamepad_motion(event: InputEventJoypadMotion):
     
     gamepad_axis_moved.emit(device, axis, value)
 
-func _handle_gamepad_connection(event: InputEventJoypadConnection):
-    var device = event.device
-    
-    if event.connected:
+func _on_joy_connection_changed(device: int, connected: bool):
+    if connected:
         _on_gamepad_connected(device)
     else:
         _on_gamepad_disconnected(device)
@@ -588,7 +523,7 @@ func is_button_pressed(device: int, button: int) -> bool:
 
 **设备热插拔**
 
-Godot 4 通过 `InputEventJoypadConnection` 事件通知手柄插拔，上面的 `_handle_gamepad_connection()` 已经处理了它。除此之外还有两个更省事的接口：
+Godot 4 **没有**专门的手柄插拔输入事件：插拔由 `Input` 的 `joy_connection_changed(device, connected)` 信号通知，上面的 `_on_joy_connection_changed()` 已经处理了它。除此之外还有两个更省事的接口：
 
 ```gdscript
 # 列出当前已连接的手柄设备 ID（不需要自己维护列表）
@@ -603,7 +538,7 @@ var guid := Input.get_joy_guid(device_id)
 var name := Input.get_joy_name(device_id)
 ```
 
-注意 `Input.get_connected_joypads()` 返回的是**当前**连接列表，手柄被拔掉后立刻就会消失；要在拔掉时做清理，仍然要监听 `InputEventJoypadConnection`。
+注意 `Input.get_connected_joypads()` 返回的是**当前**连接列表，手柄被拔掉后立刻就会消失；要在拔掉时做清理，仍然要监听 `Input.joy_connection_changed`。
 
 ---
 
@@ -1008,8 +943,9 @@ func _ready():
     action_manager = InputActionManager.new()
     add_child(action_manager)
 
-func _input(event):
+func _input(_event: InputEvent) -> void:
     # 事件会自动传递给子节点
+    pass
 
 func is_action_pressed(action: String) -> bool:
     return Input.is_action_pressed(action)
@@ -1097,96 +1033,31 @@ func load_input_settings():
 ### 6.3 完整输入系统
 
 ```gdscript
-# 完整输入系统
-class_name FullInputSystem
-
-extends AdvancedInputManager
-
-@export var enable_input_logging: bool = false
-var input_log: Array = []
-
-func _ready():
-    super._ready()
-    load_input_settings()
-
-func _input(event):
-    super._input(event)
-    
-    if enable_input_logging:
-        _log_input(event)
-
-func _log_input(event: InputEvent):
-    input_log.append({
-        "time": Time.get_ticks_msec(),
-        "type": event.get_class(),
-        "data": _serialize_event_data(event)
-    })
-    
-    # 限制日志大小
-    if input_log.size() > 1000:
-        input_log.pop_front()
+extends Node
 
 func _serialize_event_data(event: InputEvent) -> Dictionary:
-    var data = {}
-    
-    if event is InputEventKey:
-        data["keycode"] = event.keycode
-        data["pressed"] = event.pressed
-    elif event is InputEventMouseButton:
-        data["button"] = event.button_index
-        data["position"] = event.position
-        data["pressed"] = event.pressed
-    elif event is InputEventMouseMotion:
-        data["position"] = event.position
-        data["relative"] = event.relative
-    elif event is InputEventAction:
-        data["action"] = event.action
-        data["pressed"] = event.pressed
-    
-    return data
+	var data: Dictionary = {}
 
-func get_input_log() -> Array:
-    return input_log.duplicate()
+	# is 只做运行时判断，不会收窄静态类型；先 as 成对应子类再读专属字段
+	if event is InputEventKey:
+		var key_ev := event as InputEventKey
+		data["keycode"] = key_ev.keycode
+		data["pressed"] = key_ev.pressed
+	elif event is InputEventMouseButton:
+		var mb_ev := event as InputEventMouseButton
+		data["button"] = mb_ev.button_index
+		data["position"] = mb_ev.position
+		data["pressed"] = mb_ev.pressed
+	elif event is InputEventMouseMotion:
+		var mm_ev := event as InputEventMouseMotion
+		data["position"] = mm_ev.position
+		data["relative"] = mm_ev.relative
+	elif event is InputEventAction:
+		var act_ev := event as InputEventAction
+		data["action"] = act_ev.action
+		data["pressed"] = act_ev.pressed
 
-func clear_input_log():
-    input_log.clear()
-
-func export_input_log():
-    # 导出输入日志
-    var file = FileAccess.open("user://input_log.json", FileAccess.WRITE)
-    if file:
-        file.store_string(JSON.stringify(input_log, "  "))
-        file.close()
-
-func get_input_stats() -> Dictionary:
-    # 获取输入统计
-    var stats = {
-        "keyboard_events": 0,
-        "mouse_events": 0,
-        "gamepad_events": 0,
-        "action_events": 0
-    }
-    
-    for entry in input_log:
-        match entry.type:
-            "InputEventKey":
-                stats.keyboard_events += 1
-            "InputEventMouseButton", "InputEventMouseMotion":
-                stats.mouse_events += 1
-            "InputEventJoypadButton", "InputEventJoypadMotion":
-                stats.gamepad_events += 1
-            "InputEventAction":
-                stats.action_events += 1
-    
-    return stats
-
-func print_input_stats():
-    var stats = get_input_stats()
-    print("Input Statistics:")
-    print("- Keyboard Events: ", stats.keyboard_events)
-    print("- Mouse Events: ", stats.mouse_events)
-    print("- Gamepad Events: ", stats.gamepad_events)
-    print("- Action Events: ", stats.action_events)
+	return data
 ```
 
 ---
@@ -1221,7 +1092,7 @@ func print_input_stats():
 
 - **官方文档**: [Godot Input](https://docs.godotengine.org/en/stable/tutorials/inputs/index.html)
 - **源码位置**: `core/input/`
-- **技术博客**: [Godot Input System Guide](https://godotengine.org/article/input-system-guide/)
+- **官方博客**: [Agile input processing（输入处理官方博客）](https://godotengine.org/article/agile-input-processing-is-here-for-smoother-gameplay/)
 
 ---
 
@@ -1237,13 +1108,13 @@ func print_input_stats():
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 1,100 字（不含代码块）（不含代码块）*  
+*字数：约 1,100 字（不含代码块）*  
 *状态：✅ 完成*  
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
 
-**上一篇**: [第 10 篇：Godot 跨平台架构详解](/articles/10-cross-platform-architecture.md)
+**上一篇**: [第 10 篇：Godot 跨平台架构详解](/articles/10-cross-platform-architecture.md)  
 **下一篇**: [第 11 篇：Godot 渲染架构概述](/articles/11-godot-rendering-architecture.md)
 ---
 

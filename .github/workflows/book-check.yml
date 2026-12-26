@@ -2,18 +2,17 @@ name: 书稿门禁
 
 on:
   push:
-    branches: ["**"]
+    branches: ["main"]
   pull_request:
   workflow_dispatch:
-    inputs:
-      godot_check:
-        description: "额外跑 godot --headless --check-only（会下载 Godot 4.7.2 headless，约 50MB）"
-        type: boolean
-        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
-    name: 类参考比对 + 语法检查 + 结构检查 + 读数校验
+    name: 书稿静态门禁（strict）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,27 +21,28 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: 判据自检（阳性对照）
+      - name: 书稿判据自检（阳性/阴性对照）
         run: python tools/verify_book.py --selftest
 
-      - name: 全量门禁
-        run: python tools/verify_book.py --report gate-report.txt
+      - name: API 索引工具自检
+        run: python tools/fetch_godot_api.py --selftest
 
-      - name: 门禁报告
+      - name: 全量静态门禁（--strict，0 error 0 warning 才通过）
+        run: python tools/verify_book.py --strict --report gate-report.txt
+
+      - name: 上传静态门禁报告
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gate-report
           path: gate-report.txt
+          if-no-files-found: warn
 
-  godot-syntax:
-    name: Godot --check-only（咨询性）
-    # 只在手动触发且显式开启时跑：需要下载 Godot 4.7.2 headless，
-    # 且书稿里只有 27/978 个 GDScript 块是「完整脚本」，
-    # 其余是教学片段，--check-only 对它们不适用 → 本作业为咨询性，不阻断合并。
-    if: github.event_name == 'workflow_dispatch' && inputs.godot_check == true
+  godot-engine:
+    name: 引擎编译门禁（Godot 4.7.2）
     runs-on: ubuntu-latest
-    continue-on-error: true
+    continue-on-error: false
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -50,13 +50,50 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: 下载 Godot 4.7.2 headless
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: 下载并校验 Godot 4.7.2 Linux 二进制（SHA-256 + 官方 SHA-512）
         run: |
-          curl -sSL -o godot.zip \
+          curl --fail -sSL --retry 3 -o Godot_v4.7.2-stable_linux.x86_64.zip \
             https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
-          unzip -q godot.zip
+          curl --fail -sSL --retry 3 -o SHA512-SUMS.txt \
+            https://github.com/godotengine/godot/releases/download/4.7.2-stable/SHA512-SUMS.txt
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  Godot_v4.7.2-stable_linux.x86_64.zip" | sha256sum -c -
+          grep "  Godot_v4.7.2-stable_linux.x86_64.zip$" SHA512-SUMS.txt | sha512sum -c -
+          unzip -q Godot_v4.7.2-stable_linux.x86_64.zip
           chmod +x Godot_v4.7.2-stable_linux.x86_64
+          ./Godot_v4.7.2-stable_linux.x86_64 --headless --version
           echo "GODOT_BIN=$PWD/Godot_v4.7.2-stable_linux.x86_64" >> "$GITHUB_ENV"
 
-      - name: 用 --check-only 检查完整脚本块
-        run: python tools/check_gdscript_syntax.py --verbose
+      - name: 引擎检查工具判据自检
+        run: python tools/check_gdscript_syntax.py --selftest
+
+      - name: GDScript 脚本级编译门禁（--check-only，100% 通过）
+        if: ${{ !cancelled() }}
+        run: python tools/check_gdscript_syntax.py --godot "$GODOT_BIN" --script-blocks --strict --report report-gdscript.txt
+
+      - name: GDShader 着色器编译门禁（ShaderLanguage 编译）
+        if: ${{ !cancelled() }}
+        run: python tools/check_gdscript_syntax.py --godot "$GODOT_BIN" --shader-check --strict --report report-gdshader.txt
+
+      - name: C++ godot_cpp 头文件路径门禁
+        if: ${{ !cancelled() }}
+        run: python tools/check_gdscript_syntax.py --cpp-headers --strict --report report-cpp-headers.txt
+
+      - name: C# 完整类 dotnet build 门禁（Godot.NET.Sdk 4.7.2）
+        if: ${{ !cancelled() }}
+        run: python tools/check_gdscript_syntax.py --cs-check --strict --report report-csharp.txt
+
+      - name: 教学片段包装试编译统计（报告用，不阻断）
+        if: ${{ !cancelled() }}
+        run: python tools/check_gdscript_syntax.py --godot "$GODOT_BIN" --wrap-fragments --report report-fragments.txt
+
+      - name: 上传引擎检查报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-engine-reports
+          path: report-*.txt
+          if-no-files-found: warn

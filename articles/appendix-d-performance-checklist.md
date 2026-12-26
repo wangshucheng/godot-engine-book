@@ -229,5 +229,4 @@ func _process(delta):
 
 **Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）
 
-**上一篇**: [附录 C：Godot 与 Unity 对照表](/articles/appendix-c-unity-migration.md)
-**下一篇**: [首页](/README.md)
+**上一篇**: [附录 C：Godot 与 Unity 对照表](/articles/appendix-c-unity-migration.md)  

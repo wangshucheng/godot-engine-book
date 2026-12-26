@@ -1,7 +1,7 @@
 # 第 64 篇：编辑器性能调优
 
-> **本卷定位**: 第八卷 编辑器扩展（8 篇）  
-> **前置知识**: 第 63 章 编辑器高级功能  
+> **本卷定位**: 第八卷 编辑器扩展（7 篇）  
+> **前置知识**: 第 63 篇 编辑器高级功能  
 > **难度等级**: ⭐⭐⭐⭐ 高级
 
 ---
@@ -44,12 +44,11 @@ extends Node
 func get_performance_metrics() -> Dictionary:
     # 获取性能指标
     return {
-        "frame_time": Performance.get_monitor(Performance.TIME_PROCESS),
         "memory_usage": OS.get_static_memory_usage(),
         "fps": Engine.get_frames_per_second(),
         # ⚠️ Time.get_ticks_msec() 返回的是「引擎启动以来的毫秒总数」，
         #    不是帧时间。帧时间要用 1000.0 / FPS，或直接读 Performance 监视器。
-        "frame_time": 1000.0 / max(Engine.get_frames_per_second(), 1),
+        "frame_time": 1000.0 / maxf(Engine.get_frames_per_second(), 1.0),
         "process_time": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
         "scene_tree_size": _get_scene_tree_size(),
         "resource_cache_size": _get_resource_cache_size(),
@@ -118,6 +117,15 @@ func identify_hotspots() -> Array:
     # 按严重程度排序（数值比较，不是字符串比较）
     hotspots.sort_custom(func(a, b): return a["severity"] > b["severity"])
     return hotspots
+
+func _count_nodes(node: Node) -> int:
+    var count := 1
+    for child in node.get_children():
+        count += _count_nodes(child)
+    return count
+
+func _get_resource_cache_size() -> int:
+    return int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))
 
 func _identify_scene_tree_hotspots() -> Array:
     var hotspots: Array = []
@@ -254,7 +262,7 @@ func _run_test_function(function_name: String) -> Dictionary:
         "test_resource_loading":
             return _test_resource_loading()
         "test_rendering_performance":
-            return _test_rendering_performance()
+            return await _test_rendering_performance()
     return {}
 
 func _test_scene_tree_creation() -> Dictionary:
@@ -264,14 +272,14 @@ func _test_scene_tree_creation() -> Dictionary:
     var scene := SceneTree.new()
     var root := Node.new()
     root.name = "Root"
-    scene.add_child(root)
+    scene.root.add_child(root)  # SceneTree 没有 add_child，挂到根窗口 root 下
 
     for i in range(1000):
         var node := Node.new()
         node.name = "Node" + str(i)
         root.add_child(node)
 
-    scene.queue_free()
+    root.queue_free()  # 释放测试节点树（SceneTree 没有 Node 的 queue_free）
 
     var end_time := Time.get_ticks_msec()
 
@@ -369,7 +377,7 @@ func _optimize_process_nodes(scene: Node) -> void:
     # 优化 process 节点
     for child in scene.get_children():
         if child.get_process_mode() != Node.PROCESS_MODE_DISABLED:
-            child.set_process_mode(Node.PROCESS_MODE_IDLE)
+            child.set_process_mode(Node.PROCESS_MODE_PAUSABLE)  # 4.x 为 PROCESS_MODE_PAUSABLE（3.x 叫 PROCESS_MODE_IDLE）
 ```
 
 ### 2.2 资源加载优化
@@ -408,8 +416,10 @@ func get_lazy(index: int) -> Resource:
     return load(lazy_paths[index]) if index < lazy_paths.size() else null
 
 func _preload_critical_resources() -> void:
-    # 关键资源用 preload 在编译期加载，最稳
-    var icon := preload("res://icon.png")
+    # 确认工程内路径一定存在时才用 preload；示例路径用 load 避免解析期文件缺失
+    var icon: Texture2D = load("res://icon.png") as Texture2D
+    if icon == null:
+        push_warning("示例资源路径未在工程中创建（按需替换）：res://icon.png")
 
 func _unload_unused_resources(resource: Resource) -> void:
     # ⚠️ 不存在 ResourceCache.get_cached()/remove()：
@@ -553,8 +563,7 @@ func _update_performance_metrics() -> void:
 
 func get_performance_metrics() -> Dictionary:
     return {
-        "frame_time": 1000.0 / max(Engine.get_frames_per_second(), 1),
-        "frame_time": Performance.get_monitor(Performance.TIME_PROCESS),
+        "frame_time": 1000.0 / maxf(Engine.get_frames_per_second(), 1.0),
         "memory_usage": Performance.get_monitor(Performance.MEMORY_STATIC),
         "render_time": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
         "scene_tree_size": 0,
@@ -564,7 +573,10 @@ func _check_performance_thresholds() -> void:
     var samples: Array = performance_metrics.get("frame_time", [])
     if samples.is_empty():
         return
-    var avg_frame_time: float = samples.sum() / samples.size()
+    var total := 0.0
+    for s in samples:
+        total += float(s)
+    var avg_frame_time: float = total / samples.size()
     if avg_frame_time > 16.0:  # ⚠️ 示意数据（未附测试环境）
         print("性能告警：平均帧耗时超过 16 ms（当前 %.2f ms）" % avg_frame_time)
 ```
@@ -730,9 +742,18 @@ func get_history_stats(key: String) -> Dictionary:
     return {
         "min": data.min(),
         "max": data.max(),
-        "avg": data.sum() / data.size(),
+        "avg": _average(data),
         "median": median,
     }
+
+func _average(arr: Array) -> float:
+    # GDScript Array 没有 .sum() 方法（C# LINQ 才有 Sum()），用循环求和
+    if arr.is_empty():
+        return 0.0
+    var total := 0.0
+    for v in arr:
+        total += float(v)
+    return total / float(arr.size())
 
 func get_performance_trend(key: String) -> String:
     if not history.has(key) or history[key].size() < 2:
@@ -742,8 +763,8 @@ func get_performance_trend(key: String) -> String:
     var first_half: Array = data.slice(0, data.size() / 2)
     var last_half: Array = data.slice(data.size() / 2)
 
-    var first_avg: float = first_half.sum() / first_half.size()
-    var last_avg: float = last_half.sum() / last_half.size()
+    var first_avg := _average(first_half)
+    var last_avg := _average(last_half)
     if first_avg == 0.0:
         return "stable"
 
@@ -783,7 +804,7 @@ func _ready() -> void:
 
 func generate_performance_report() -> Dictionary:
     report_data = {
-        "timestamp": Time.get_unix_time(),
+        "timestamp": Time.get_unix_time_from_system(),
         "metrics": _get_performance_metrics(),
         "hotspots": _get_performance_hotspots(),
         "recommendations": _get_optimization_recommendations(),
@@ -795,8 +816,9 @@ func generate_performance_report() -> Dictionary:
 func _get_performance_metrics() -> Dictionary:
     return {
         "fps": Engine.get_frames_per_second(),
-        "frame_time": 1000.0 / max(Engine.get_frames_per_second(), 1),
-        "frame_time": Performance.get_monitor(Performance.TIME_PROCESS),
+        "frame_time": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+        # Performance 监视器没有直接的 CPU 占用百分比项，示例字段填 0.0（可按需接进程采样）
+        "cpu_usage": 0.0,
         "memory_usage": Performance.get_monitor(Performance.MEMORY_STATIC),
         "scene_tree_size": _get_scene_tree_size(),
         "resource_cache_size": int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)),
@@ -893,11 +915,11 @@ func _count_nodes(node: Node) -> int:
 
 ---
 
-**上一篇**: [第 63 篇：编辑器高级功能](/articles/63-editor-advanced-features.md)
+**上一篇**: [第 63 篇：编辑器高级功能](/articles/63-editor-advanced-features.md)  
 **下一篇**: [第 65 篇：编辑器自动化](/articles/65-editor-automation.md)
 
 ---
 
 *写作时间：2026-03-20*  
-*字数：约 800 字（不含代码块）（不含代码块）*  
+*字数：约 800 字（不含代码块）*  
 *状态：✅ 完成*
