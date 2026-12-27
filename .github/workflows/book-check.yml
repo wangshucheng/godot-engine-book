@@ -98,9 +98,11 @@ jobs:
 
       - name: GDShader 真实 Vulkan RHI 编译门禁（lavapipe 软件 Vulkan 设备，防回退断言）
         if: ${{ !cancelled() }}
-        env:
-          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
-        run: xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +extension RANDR +render -noreset" python tools/check_gdscript_syntax.py --godot "$GODOT_BIN" --shader-check --rendering-driver vulkan --strict --report report-gdshader-rhi.txt
+        run: |
+          LVP_ICD="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
+          test -n "$LVP_ICD"
+          echo "Resolved lavapipe ICD manifest: $LVP_ICD"
+          VK_ICD_FILENAMES="$LVP_ICD" xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +extension RANDR +render -noreset" python tools/check_gdscript_syntax.py --godot "$GODOT_BIN" --shader-check --rendering-driver vulkan --strict --report report-gdshader-rhi.txt
 
       - name: C++ godot_cpp 头文件路径门禁
         if: ${{ !cancelled() }}

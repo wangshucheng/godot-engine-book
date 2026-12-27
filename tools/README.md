@@ -75,7 +75,7 @@ python tools/verify_gdextension_build.py --selftest
 - `--jobs N`：Godot 并行检查进程数（默认 `min(8, CPU 核数)`）；C# `dotnet build` 为串行逐块执行避免 NuGet/编译缓存锁冲突。
 - `--articles-dir <目录>`：指定读取的文章目录（默认仓库 `articles/`，供测试夹具使用）。
 - `--report <文件>`：把汇总报告写为 LF 文本。
-- `--rendering-driver vulkan|opengl3|d3d12`：配合 `--shader-check` 使用。默认空为纯 `--headless`；指定后开真实 RHI 驱动离屏小窗编译并强校验物理/软件设备适配器名非空。本机 Windows 硬件 GPU 可直接跑；Linux CI 用 `xvfb-run` + `mesa-vulkan-drivers`（lavapipe）并设 `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json` 指定软件 Vulkan ICD。
+- `--rendering-driver vulkan|opengl3|d3d12`：配合 `--shader-check` 使用。默认空为纯 `--headless`；指定后开真实 RHI 驱动离屏小窗编译并强校验物理/软件设备适配器名非空。本机 Windows 硬件 GPU 可直接跑；Linux CI 用 `xvfb-run` + `mesa-vulkan-drivers`（lavapipe），动态匹配 `/usr/share/vulkan/icd.d/lvp_icd*.json` 的真实存在清单文件设置 `VK_ICD_FILENAMES` 指定软件 Vulkan ICD（不同发行版命名可能是 `lvp_icd.json` 或 `lvp_icd.x86_64.json`，硬编码架构后缀会指向不存在文件）。
 - 所有临时工程都放在 `tempfile.TemporaryDirectory()` 下，检查结束（无论通过或异常）自动删除，不污染仓库也不残留临时目录。
 
 ### 当前实测覆盖数字（基线 Godot 4.7.2）
