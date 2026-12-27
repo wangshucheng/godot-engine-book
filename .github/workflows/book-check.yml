@@ -84,11 +84,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tools/check_gdscript_syntax.py --godot "$GODOT_BIN" --shader-check --strict --report report-gdshader.txt
 
-      - name: 安装软件 Vulkan RHI 驱动（Mesa lavapipe）与 Xvfb
+      - name: 安装/确认软件 Vulkan RHI 驱动（Mesa lavapipe）与 Xvfb
         if: ${{ !cancelled() }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y mesa-vulkan-drivers xvfb
+          if dpkg -s mesa-vulkan-drivers xvfb >/dev/null 2>&1; then
+            echo "mesa-vulkan-drivers and xvfb already preinstalled; skip apt-get"
+          else
+            sudo systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service 2>/dev/null || true
+            sudo apt-get -o DPkg::Lock::Timeout=120 -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+            sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y --no-install-recommends mesa-vulkan-drivers xvfb
+          fi
+          ls -la /usr/share/vulkan/icd.d/
 
       - name: GDShader 真实 Vulkan RHI 编译门禁（lavapipe 软件 Vulkan 设备，防回退断言）
         if: ${{ !cancelled() }}
