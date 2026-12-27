@@ -5,7 +5,7 @@
 步骤：
   1. 通过 GitHub tree API 列出 godotengine/godot@<tag> 下所有类参考 XML；
   2. 并行下载（按 MIRRORS 列表顺序依次回落：首项 github.com raw，随后 gcore / fastly / cdn.jsdelivr CDN）；
-  3. 解析成紧凑索引（类 → 方法 / 属性 / 信号 / 常量 / 枚举 / 属性类型）。
+  3. 解析成紧凑索引（类 → 方法 / 属性 / 信号及参数类型签名 sg / 常量 / 枚举 / 属性类型）。
 
 用法:
     python tools/fetch_godot_api.py                # 用默认 tag 4.7.2-stable
@@ -216,7 +216,7 @@ def fetch_one(args):
 
 
 def collect(root):
-    out = {"m": set(), "p": set(), "s": set(), "c": set(), "e": {}, "t": {}}
+    out = {"m": set(), "p": set(), "s": set(), "c": set(), "e": {}, "t": {}, "sg": {}}
     for tag, key in (("methods", "m"), ("signals", "s")):
         node = root.find(tag)
         if node is None:
@@ -259,6 +259,15 @@ def collect(root):
             for acc in (child.get("getter"), child.get("setter")):
                 if acc:
                     out["m"].add(acc)
+    sigs = root.find("signals")
+    if sigs is not None:
+        for s in sigs:
+            sname = s.get("name")
+            if not sname:
+                continue
+            ps = list(s.findall("param"))
+            ps.sort(key=lambda prm: int(prm.get("index", "0") or 0))
+            out["sg"][sname] = [prm.get("type") or "Variant" for prm in ps]
     return out
 
 
@@ -320,6 +329,8 @@ def build_index(tag: str, paths=None, cache_base: str = None, index_path: str = 
         if c["e"]:
             entry["e"] = ";".join(k + ":" + " ".join(sorted(v))
                                  for k, v in sorted(c["e"].items()))
+        if c.get("sg"):
+            entry["sg"] = dict(sorted(c["sg"].items()))
         classes[cname] = entry
 
     if skipped:
@@ -330,7 +341,9 @@ def build_index(tag: str, paths=None, cache_base: str = None, index_path: str = 
     for pseudo_key in [k for k in list(classes.keys()) if k.startswith("@")]:
         pseudo_entries.append(classes.pop(pseudo_key))
     gm_set, gc_set, ge_map = set(), set(), {}
+    sg_map = {}
     for pe in pseudo_entries:
+        sg_map.update(pe.get("sg") or {})
         gm_set.update(pe["m"].split())
         gc_set.update(pe["c"].split())
         for item in (pe.get("e") or "").split(";"):
@@ -343,6 +356,8 @@ def build_index(tag: str, paths=None, cache_base: str = None, index_path: str = 
         "c": " ".join(sorted(gc_set)),
         "e": ";".join(k + ":" + " ".join(sorted(v)) for k, v in sorted(ge_map.items())),
     }
+    if sg_map:
+        global_entry["sg"] = dict(sorted(sg_map.items()))
 
     singletons = {
         "Input": "Input", "IP": "IP", "OS": "OS", "Engine": "Engine",
@@ -578,6 +593,29 @@ def run_selftest() -> int:
                       and out4["class_count"] == 1)
         except Exception as exc:
             check(f"@GDScript 伪类合并测试可执行（{type(exc).__name__}）", False)
+
+    # Boundary 推进自检：信号参数签名入索引（sg）
+    sig_xml = ('<class name="SigOwner" inherits="Node"><signals>'
+               '<signal name="moved"><param name="vel" type="Vector2" index="1"/>'
+               '<param name="id" type="int" index="0"/></signal>'
+               '<signal name="done"/></signals></class>')
+    csig = collect(ET.fromstring(sig_xml))
+    check("collect 按 index 顺序收集信号参数类型到 sg", csig.get("sg", {}).get("moved") == ["int", "Vector2"]
+          and csig.get("sg", {}).get("done") == [])
+    with tempfile.TemporaryDirectory() as tds:
+        rel_s = "doc/classes/SigOwner.xml"
+        sp = os.path.join(tds, "9.9.5-sig", rel_s.replace("/", "__"))
+        os.makedirs(os.path.dirname(sp), exist_ok=True)
+        with io.open(sp, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(sig_xml)
+        idx_s = os.path.join(tds, "idx_sig.json")
+        try:
+            out_s = build_index("9.9.5-sig", paths=[rel_s], cache_base=tds, index_path=idx_s)
+            sg_out = out_s["classes"]["SigOwner"].get("sg", {}).get("moved")
+        except Exception:
+            sg_out = None
+        check("build_index 输出类条目带信号签名 sg 且落盘可回读", sg_out == ["int", "Vector2"]
+              and json.loads(io.open(idx_s, encoding="utf-8").read())["classes"]["SigOwner"].get("sg", {}).get("done") == [])
 
     print(f"\nfetch_godot_api 自检: {total - failures}/{total} 通过")
     return 1 if failures else 0

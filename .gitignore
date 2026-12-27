@@ -38,3 +38,6 @@ node_modules/
 .codebuddy/
 .superpowers/
 .worktrees/
+
+# GDExtension SCons CI/本地构建缓存目录
+.gdcpp-ci-cache/

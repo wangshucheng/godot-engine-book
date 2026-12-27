@@ -340,11 +340,16 @@ def is_unity_cs_block(code: str) -> bool:
     return _is_unity_clean(strip_csharp_code(code))
 
 
+def _is_unity_api_fragment(clean: str) -> bool:
+    return bool(re.search(r"\bGameObject\b|\bGraphicsSettings\b|\bUniversalRenderPipeline\b|\bDebug\.Log\b|\bMonoBehaviour\b", clean))
+
+
 def classify_cs_blocks(articles=None, articles_dir: str = ARTICLES_DIR):
     if articles is None:
         articles = load_articles(articles_dir)
     total = 0
     unity = 0
+    unity_frag = 0
     nonclass = 0
     selected = []
     for fn, text in articles:
@@ -355,15 +360,48 @@ def classify_cs_blocks(articles=None, articles_dir: str = ARTICLES_DIR):
             clean = strip_csharp_code(code)
             if _is_unity_clean(clean):
                 unity += 1
+            elif _is_unity_api_fragment(clean):
+                unity_frag += 1
             elif not re.search(r"\bclass\s+[A-Za-z_]\w*", clean):
                 nonclass += 1
             else:
                 selected.append({"file": fn, "line": start + 1, "code": code})
-    return {"total": total, "unity": unity, "nonclass": nonclass, "selected": selected}
+    return {"total": total, "unity": unity, "unity_frag": unity_frag,
+            "nonclass": nonclass, "selected": selected}
 
 
 def strict_empty_guard_fails(strict: bool, count: int) -> bool:
     return bool(strict and count == 0)
+
+
+def judge_signal_runtime_case(expect_ok: bool, rc: int, out: str) -> bool:
+    if expect_ok:
+        return rc == 0 and "SIG_CALLBACK_OK" in out and "ERROR:" not in out
+    return ("Error calling from signal" in out or "non-existing signal" in out) and "SIG_CALLBACK_OK" not in out
+
+
+def judge_shader_rhi_output(rc: int, out: str) -> bool:
+    if rc != 0 or "FRAME_DONE" not in out or "RHI_DEVICE_FALLBACK" in out or "SHADER_LOAD_NULL" in out:
+        return False
+    if not re.search(r"(?m)^RHI_DEVICE=\S[^\n]*$", out):
+        return False
+    if has_shader_errors(rc, out) or "SCRIPT ERROR" in out or "ERROR:" in out:
+        return False
+    return True
+
+
+def parse_cs_syntax_summary(out: str):
+    m = re.search(r"CS_SYNTAX_SUMMARY\s+total=(\d+)\s+bad=(\d+)", out or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _collect_all_cs_blocks(articles_dir: str):
+    out = []
+    for fn, text in load_articles(articles_dir):
+        for lang, code, start in split_blocks(text):
+            if lang in ("csharp", "cs"):
+                out.append({"file": fn, "line": start + 1, "code": code})
+    return out
 
 
 def load_cpp_header_set(path: str = DEFAULT_CPP_HEADER_LIST) -> set:
@@ -491,8 +529,13 @@ def run_gdscript_checks(godot: str, blocks: list, do_scripts: bool, do_fragments
         rc_imp, out_imp, timed_out_imp = _run_cmd(
             [godot, "--headless", "--path", proj_dir, "--import"], timeout=300
         )
+        if timed_out_imp or rc_imp != 0:
+            print(f"godot --import 首次未成功（rc={rc_imp}，timeout={timed_out_imp}），重试一次…", file=sys.stderr)
+            rc_imp, out_imp, timed_out_imp = _run_cmd(
+                [godot, "--headless", "--path", proj_dir, "--import"], timeout=300
+            )
         if timed_out_imp:
-            raise RuntimeError("godot --import 生成类缓存超时")
+            raise RuntimeError("godot --import 生成类缓存超时（重试后仍超时）")
         if rc_imp != 0:
             raise RuntimeError(f"godot --import 返回非零退出码（rc={rc_imp}）：\n{out_imp[-1000:]}")
         cache_file = os.path.join(proj_dir, ".godot", "global_script_class_cache.cfg")
@@ -516,54 +559,123 @@ def run_gdscript_checks(godot: str, blocks: list, do_scripts: bool, do_fragments
         return script_res, frag_res
 
 
-def run_shader_checks(godot: str, sources: list, jobs: int, rendering_driver: str = ""):
-    with tempfile.TemporaryDirectory(prefix="godot_shader_check_") as tmp:
-        proj_dir = os.path.join(tmp, "proj")
-        os.makedirs(os.path.join(proj_dir, "shaders"), exist_ok=True)
-        _write_text(os.path.join(proj_dir, "project.godot"),
-                    'config_version=5\n\n[application]\nconfig/name="ShaderCheck"\n')
-        _write_text(os.path.join(proj_dir, "runner.gd"),
-                    'extends SceneTree\n\n'
-                    'func _init() -> void:\n'
-                    '\tvar args := OS.get_cmdline_user_args()\n'
-                    '\tif args.is_empty():\n'
-                    '\t\tquit(2)\n'
-                    '\t\treturn\n'
-                    '\tvar sh := load(args[0]) as Shader\n'
-                    '\tif sh == null:\n'
-                    '\t\tprint("SHADER_LOAD_NULL")\n'
-                    '\t\tquit(3)\n'
-                    '\t\treturn\n'
-                    '\tvar mat := ShaderMaterial.new()\n'
-                    '\tmat.shader = sh\n'
-                    '\tfor _i in range(3):\n'
-                    '\t\tawait process_frame\n'
-                    '\tquit(0)\n')
-        rels = []
-        for i, s in enumerate(sources):
-            rel = f"res://shaders/s_{i}.gdshader"
-            _write_text(os.path.join(proj_dir, f"shaders/s_{i}.gdshader"), s["code"].strip("\n") + "\n")
-            rels.append(rel)
+def is_backend_unsupported_shader(code: str, rendering_driver: str) -> bool:
+    """引擎特定渲染后端本身不支持某 shader_type 时的精确识别（目前仅 GLES3/OpenGL3 不支持 compute 与 fog）。"""
+    if rendering_driver != "opengl3":
+        return False
+    no_line_comment = re.sub(r"//[^\n]*", "", code)
+    m = re.search(r"(?m)^\s*shader_type\s+([a-z_]+)\s*;", no_line_comment)
+    return bool(m and m.group(1) in ("compute", "fog"))
 
-        def check_one(args_tuple):
-            s, rel = args_tuple
+
+def run_shader_checks(godot: str, sources: list, jobs: int, rendering_driver: str = ""):
+    runner_rhi = (
+        'extends SceneTree\n'
+        'func _init() -> void:\n'
+        '\tvar args := OS.get_cmdline_user_args()\n'
+        '\tvar ad := RenderingServer.get_video_adapter_name()\n'
+        '\tvar dr := RenderingServer.get_current_rendering_driver_name()\n'
+        '\tprint("RHI_DEVICE=", ad)\n'
+        '\tprint("RHI_DRIVER=", dr)\n'
+        '\tif ad.strip_edges() == "" or (args.size() > 1 and dr != args[1]):\n'
+        '\t\tprint("RHI_DEVICE_FALLBACK")\n'
+        '\t\tquit(4)\n'
+        '\t\treturn\n'
+        '\tif args.is_empty():\n'
+        '\t\tquit(2)\n'
+        '\t\treturn\n'
+        '\tvar sh := load(args[0]) as Shader\n'
+        '\tif sh == null:\n'
+        '\t\tprint("SHADER_LOAD_NULL")\n'
+        '\t\tquit(3)\n'
+        '\t\treturn\n'
+        '\tvar mat := ShaderMaterial.new()\n'
+        '\tmat.shader = sh\n'
+        '\tvar mi := MeshInstance3D.new()\n'
+        '\tvar qm := QuadMesh.new()\n'
+        '\tmi.mesh = qm\n'
+        '\tmi.material_override = mat\n'
+        '\troot.add_child(mi)\n'
+        '\tfor _i in range(4):\n'
+        '\t\tawait process_frame\n'
+        '\tprint("FRAME_DONE")\n'
+        '\tquit(0)\n')
+    runner_headless = (
+        'extends SceneTree\n'
+        'func _init() -> void:\n'
+        '\tvar args := OS.get_cmdline_user_args()\n'
+        '\tif args.is_empty():\n'
+        '\t\tquit(2)\n'
+        '\t\treturn\n'
+        '\tvar sh := load(args[0]) as Shader\n'
+        '\tif sh == null:\n'
+        '\t\tprint("SHADER_LOAD_NULL")\n'
+        '\t\tquit(3)\n'
+        '\t\treturn\n'
+        '\tvar mat := ShaderMaterial.new()\n'
+        '\tmat.shader = sh\n'
+        '\tfor _i in range(3):\n'
+        '\t\tawait process_frame\n'
+        '\tquit(0)\n')
+
+    with tempfile.TemporaryDirectory(prefix="godot_shader_check_") as tmp:
+        shared_proj = os.path.join(tmp, "proj")
+        os.makedirs(os.path.join(shared_proj, "shaders"), exist_ok=True)
+        _write_text(os.path.join(shared_proj, "project.godot"),
+                    'config_version=5\n\n[application]\nconfig/name="ShaderCheck"\n')
+        _write_text(os.path.join(shared_proj, "runner.gd"), runner_rhi if rendering_driver else runner_headless)
+
+        jobs_def = []
+        for i, s in enumerate(sources):
+            if rendering_driver:
+                pdir = os.path.join(tmp, f"task_{i}")
+                os.makedirs(os.path.join(pdir, "shaders"), exist_ok=True)
+                _write_text(os.path.join(pdir, "project.godot"),
+                            f'config_version=5\n\n[application]\nconfig/name="ShaderCheck{i}"\n')
+                _write_text(os.path.join(pdir, "runner.gd"), runner_rhi)
+                _write_text(os.path.join(pdir, "shaders", "s.gdshader"), s["code"].strip("\n") + "\n")
+                jobs_def.append((s, pdir, "res://shaders/s.gdshader"))
+            else:
+                rel = f"res://shaders/s_{i}.gdshader"
+                _write_text(os.path.join(shared_proj, f"shaders/s_{i}.gdshader"), s["code"].strip("\n") + "\n")
+                jobs_def.append((s, shared_proj, rel))
+
+        def check_one(job_tuple):
+            s, pdir, rel = job_tuple
+            if rendering_driver and is_backend_unsupported_shader(s["code"], rendering_driver):
+                return {"file": s["file"], "line": s["line"], "origin": s["origin"], "ok": False,
+                        "skipped": True, "adapter": "", "errors": []}
             if rendering_driver:
                 cmd = [godot, "--rendering-driver", rendering_driver, "--position", "-32000,-32000",
                        "--resolution", "64x64", "--audio-driver", "Dummy",
-                       "--path", proj_dir, "--script", "res://runner.gd", "--", rel]
-            else:
-                cmd = [godot, "--headless", "--path", proj_dir, "--script", "res://runner.gd", "--", rel]
+                       "--path", pdir, "--script", "res://runner.gd", "--", rel, rendering_driver]
+                rc, out, timed_out = _run_cmd(cmd, timeout=120)
+                if timed_out:
+                    return {"file": s["file"], "line": s["line"], "origin": s["origin"], "ok": False,
+                            "adapter": "", "errors": ["真实 RHI 着色器检查超时"]}
+                ok = judge_shader_rhi_output(rc, out)
+                ad_line = next((l.split("=", 1)[1].strip() for l in out.split("\n") if l.startswith("RHI_DEVICE=")), "")
+                if not ok:
+                    all_lines = [l for l in out.split("\n") if l.strip()]
+                    key_lines = [l for l in all_lines if ("RHI_DEVICE" in l or "RHI_DRIVER" in l or "ERROR" in l
+                                                         or "Vulkan" in l or "fallback" in l.lower() or "surface" in l.lower())]
+                    err_lines = key_lines[:18] if key_lines else all_lines[-10:]
+                else:
+                    err_lines = []
+                return {"file": s["file"], "line": s["line"], "origin": s["origin"], "ok": ok,
+                        "adapter": ad_line, "errors": err_lines[:18]}
+            cmd = [godot, "--headless", "--path", pdir, "--script", "res://runner.gd", "--", rel]
             rc, out, timed_out = _run_cmd(cmd, timeout=90)
             if timed_out:
                 return {"file": s["file"], "line": s["line"], "origin": s["origin"], "ok": False,
-                        "errors": ["着色器检查超时"]}
+                        "adapter": "", "errors": ["着色器检查超时"]}
             err_lines = [l for l in out.split("\n") if any(m in l for m in SHADER_ERROR_MARKERS)]
             ok = (not has_shader_errors(rc, out)) and "SHADER_LOAD_NULL" not in out
             return {"file": s["file"], "line": s["line"], "origin": s["origin"], "ok": ok,
-                    "errors": err_lines[:12] or (["returncode=" + str(rc)] if rc != 0 else [])}
+                    "adapter": "", "errors": err_lines[:12] or (["returncode=" + str(rc)] if rc != 0 else [])}
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
-            results = list(ex.map(check_one, list(zip(sources, rels))))
+            results = list(ex.map(check_one, jobs_def))
         results.sort(key=lambda r: (r["file"], r["line"]))
         return results
 
@@ -590,6 +702,126 @@ def run_cpp_header_check(header_list_path: str, articles_dir: str = ARTICLES_DIR
         "distinct_bad": distinct_bad,
         "items": bad_items,
     }
+
+
+def run_signal_runtime_checks(godot: str):
+    """在真实 Godot 中逐探针运行信号发射，验证正确投递与运行期错误文本（回调参数错进程 rc 常为 0）。"""
+    cases_spec = [
+        ("signal.emit 正确单实参投递", "hit.emit(5)", True),
+        ("signal.emit 正确双实参投递", 'pair2.emit(3, "hi")', True),
+        ("emit_signal 正确实参投递", 'emit_signal("hit", 7)', True),
+        (".emit 少参触发运行期报错", "hit.emit()", False),
+        (".emit 多参触发运行期报错", "hit.emit(1, 2)", False),
+        (".emit 错误类型触发转换报错", 'hit.emit("abc")', False),
+        ("emit_signal 少参触发运行期报错", 'emit_signal("hit")', False),
+        ("emit_signal 不存在信号触发运行期报错", 'emit_signal("no_such_sig_xyz")', False),
+    ]
+    with tempfile.TemporaryDirectory(prefix="godot_sig_runtime_") as tmp:
+        _write_text(os.path.join(tmp, "project.godot"),
+                    'config_version=5\n\n[application]\nconfig/name="SigRuntimeCheck"\n')
+        results = []
+        for i, (label, body, expect_ok) in enumerate(cases_spec):
+            rel = f"probe_{i}.gd"
+            script_txt = (
+                'extends SceneTree\n'
+                'signal hit(damage: int)\n'
+                'signal pair2(a: int, b: String)\n'
+                'func _init() -> void:\n'
+                '\thit.connect(_on_hit)\n'
+                '\tpair2.connect(_on_pair)\n'
+                '\t' + body + '\n'
+                '\tquit(0)\n'
+                'func _on_hit(d: int) -> void:\n'
+                '\tprint("SIG_CALLBACK_OK hit ", d)\n'
+                'func _on_pair(a: int, b: String) -> void:\n'
+                '\tprint("SIG_CALLBACK_OK pair ", a, " ", b)\n')
+            _write_text(os.path.join(tmp, rel), script_txt)
+            rc, out, timed_out = _run_cmd(
+                [godot, "--headless", "--path", tmp, "--audio-driver", "Dummy", "--script", "res://" + rel],
+                timeout=40,
+            )
+            ok = (not timed_out) and judge_signal_runtime_case(expect_ok, rc, out)
+            lines = [l for l in out.split("\n") if l.strip()][-6:] if not ok else []
+            results.append({"file": f"signal_runtime#{i + 1} ({label})", "line": 1, "ok": ok,
+                            "errors": (["超时"] if timed_out else lines), "extra": ""})
+        return results
+
+
+def run_cs_syntax_checks(cs_blocks: list, dotnet_bin: str):
+    """用 NuGet 固定版本 Roslyn（Microsoft.CodeAnalysis.CSharp 4.11.0）对全部 C# 块做编译器语法树解析。"""
+    if not cs_blocks:
+        return []
+
+    with tempfile.TemporaryDirectory(prefix="godot_cs_syntax_") as tmp:
+        tool_dir = os.path.join(tmp, "tool")
+        in_dir = os.path.join(tmp, "inputs")
+        os.makedirs(tool_dir, exist_ok=True)
+        os.makedirs(in_dir, exist_ok=True)
+        csproj = (
+            '<Project Sdk="Microsoft.NET.Sdk">\n'
+            '  <PropertyGroup>\n'
+            '    <OutputType>Exe</OutputType>\n'
+            '    <TargetFramework>net8.0</TargetFramework>\n'
+            '    <Nullable>disable</Nullable>\n'
+            '    <ImplicitUsings>enable</ImplicitUsings>\n'
+            '  </PropertyGroup>\n'
+            '  <ItemGroup>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.11.0" />\n'
+            '  </ItemGroup>\n'
+            '</Project>\n'
+        )
+        program_cs = (
+            'using System;\n'
+            'using System.IO;\n'
+            'using Microsoft.CodeAnalysis;\n'
+            'using Microsoft.CodeAnalysis.CSharp;\n'
+            '\n'
+            'var files = Directory.GetFiles(args[0], "block_*.cs");\n'
+            'Array.Sort(files);\n'
+            'int bad = 0;\n'
+            'foreach (var f in files) {\n'
+            '    int idx = int.Parse(Path.GetFileNameWithoutExtension(f).Substring("block_".Length));\n'
+            '    var text = File.ReadAllText(f);\n'
+            '    var tree = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Latest));\n'
+            '    var diags = tree.GetDiagnostics();\n'
+            '    int errs = 0;\n'
+            '    foreach (var d in diags) {\n'
+            '        if (d.Severity == DiagnosticSeverity.Error) {\n'
+            '            if (errs == 0) bad++;\n'
+            '            errs++;\n'
+            '            var ln = d.Location.GetLineSpan().StartLinePosition.Line + 1;\n'
+            '            Console.WriteLine($"DIAG block={idx} line={ln} id={d.Id}");\n'
+            '        }\n'
+            '    }\n'
+            '}\n'
+            'Console.WriteLine($"CS_SYNTAX_SUMMARY total={files.Length} bad={bad}");\n'
+        )
+        _write_text(os.path.join(tool_dir, "CsSyntaxCheck.csproj"), csproj)
+        _write_text(os.path.join(tool_dir, "Program.cs"), program_cs)
+        rc_b, out_b, to_b = _run_cmd([dotnet_bin, "build", os.path.join(tool_dir, "CsSyntaxCheck.csproj"),
+                                      "-c", "Release", "--nologo", "-v", "minimal"], timeout=300)
+        if rc_b != 0 or to_b:
+            raise RuntimeError(f"Roslyn 语法检查小工具 dotnet build 失败（rc={rc_b}）：{out_b[-800:]}")
+        for i, b in enumerate(cs_blocks):
+            _write_text(os.path.join(in_dir, f"block_{i}.cs"), b["code"].strip("\n") + "\n")
+        dll = os.path.join(tool_dir, "bin", "Release", "net8.0", "CsSyntaxCheck.dll")
+        rc_r, out_r, to_r = _run_cmd([dotnet_bin, dll, in_dir], timeout=120)
+        summary = parse_cs_syntax_summary(out_r)
+        if rc_r != 0 or to_r or summary is None or summary[0] != len(cs_blocks):
+            raise RuntimeError(f"Roslyn 语法解析器执行异常（rc={rc_r}, summary={summary}）：{out_r[-800:]}")
+
+        errs_by_block = {}
+        for ln in out_r.split("\n"):
+            m = re.match(r"^DIAG\s+block=(\d+)\s+line=(\d+)\s+id=(\S+)", ln.strip())
+            if m:
+                idx, rel_ln, did = int(m.group(1)), int(m.group(2)), m.group(3)
+                errs_by_block.setdefault(idx, []).append(f"C# 语法错误 {did}（块内第 {rel_ln} 行）")
+        results = []
+        for i, b in enumerate(cs_blocks):
+            errs = errs_by_block.get(i, [])
+            results.append({"file": b["file"], "line": b["line"], "ok": not errs,
+                            "errors": errs[:10], "extra": "roslyn_syntax"})
+        return results
 
 
 def run_cs_checks(cs_info: dict, dotnet_bin: str, sdk_version: str = CS_SDK_VERSION):
@@ -744,6 +976,49 @@ def run_selftest() -> int:
     cases.append(("M5 C++ 注释里的 #include 不计入检查而真实坏 include 行号准确",
                   _try_bool(lambda: find_bad_cpp_includes("// #include <godot_cpp/classes/bad_c1.hpp>\n/* #include <godot_cpp/classes/bad_c2.hpp> */\n#include <godot_cpp/classes/real_bad_c3.hpp>\n", _vh1, "t.md", 20) == [(23, "godot_cpp/classes/real_bad_c3.hpp")]), True))
 
+    def _cb(fn):
+        try:
+            return bool(fn())
+        except Exception:
+            return False
+
+    # Boundary 推进自检：运行期信号探针判据、真实 RHI 设备判据、Roslyn 摘要解析、C# Unity 片段细分
+    cases.append(("信号运行期判据：正确调用须有回调成功标记且无 ERROR",
+                  _cb(lambda: judge_signal_runtime_case(True, 0, "SIG_CALLBACK_OK\n") and
+                      not judge_signal_runtime_case(True, 0, "ERROR: failed\n") and
+                      not judge_signal_runtime_case(True, 1, "SIG_CALLBACK_OK\n") and
+                      not judge_signal_runtime_case(True, 0, "no marker\n")), True))
+    cases.append(("信号运行期判据：负例须有引擎信号报错文本而非看退出码（rc=0 也判预期内）",
+                  _cb(lambda: judge_signal_runtime_case(False, 0, "ERROR: Error calling from signal 'hit' ...\n") and
+                      judge_signal_runtime_case(False, 0, "ERROR: Can't emit non-existing signal \"x\".\n") and
+                      not judge_signal_runtime_case(False, 0, "clean no error\n")), True))
+    cases.append(("真实 RHI 输出判据：适配器非空+FRAME_DONE+rc=0 才通过，防 dummy 回退",
+                  _cb(lambda: judge_shader_rhi_output(0, "RHI_DEVICE=llvmpipe (LLVM)\nFRAME_DONE\n") and
+                      not judge_shader_rhi_output(0, "RHI_DEVICE=\nFRAME_DONE\n") and
+                      not judge_shader_rhi_output(0, "RHI_DEVICE_FALLBACK\nFRAME_DONE\n") and
+                      not judge_shader_rhi_output(0, "RHI_DEVICE=NVIDIA\n") and
+                      not judge_shader_rhi_output(0, "RHI_DEVICE=NVIDIA\nFRAME_DONE\nSHADER ERROR: x\n")), True))
+    cases.append(("C# Unity API 片段（无 using 但用 GameObject）单列 unity_frag 而非混入 Godot 片段",
+                  _cb(lambda: (lambda ci: ci["unity"] == 0 and ci["unity_frag"] == 2 and ci["nonclass"] == 1 and len(ci["selected"]) == 0)(
+                      classify_cs_blocks([("c.md",
+                          "```csharp\nGameObject player = new GameObject();\n```\n"
+                          "```csharp\nGraphicsSettings.defaultScriptableRenderPipelineType = typeof(UniversalRenderPipeline);\n```\n"
+                          "```csharp\nGetNode(\"Sprite\").Set(\"x\", 1);\n```\n")]))), True))
+    cases.append(("Roslyn 摘要解析：提取 total/bad 且坏文本返回 None",
+                  _cb(lambda: parse_cs_syntax_summary("CS_SYNTAX_SUMMARY total=18 bad=0\n") == (18, 0)
+                      and parse_cs_syntax_summary("FILE=block_1.cs ID=CS1026\nCS_SYNTAX_SUMMARY total=2 bad=1\n") == (2, 1)
+                      and parse_cs_syntax_summary("build failed no summary") is None), True))
+
+    cases.append(("OpenGL3 仅对 compute/fog shader_type 判后端不支持，其余类型不判",
+                  _cb(lambda: is_backend_unsupported_shader("shader_type compute;\n", "opengl3")
+                      and is_backend_unsupported_shader("shader_type fog;\n", "opengl3")
+                      and not is_backend_unsupported_shader("shader_type spatial;\n", "opengl3")
+                      and not is_backend_unsupported_shader("// shader_type compute;\nshader_type spatial;\n", "opengl3")), True))
+    cases.append(("Vulkan / D3D12 / headless 绝不因 compute/fog 跳过（全量真编）",
+                  _cb(lambda: not any(is_backend_unsupported_shader(st, d)
+                                      for st in ("shader_type compute;", "shader_type fog;")
+                                      for d in ("vulkan", "d3d12", ""))), True))
+
     failures = 0
     for desc, got, exp in cases:
         if got == exp:
@@ -778,7 +1053,9 @@ def main() -> int:
                     help="配合 --shader-check：指定后用离屏真实渲染驱动编译（默认空 = 纯 --headless 语言编译）")
     ap.add_argument("--cpp-headers", action="store_true", help="核对 #include <godot_cpp/...> 头路径")
     ap.add_argument("--cpp-header-list", default=DEFAULT_CPP_HEADER_LIST)
-    ap.add_argument("--cs-check", action="store_true", help="逐块 dotnet build 检查非 Unity 完整 C# 类")
+    ap.add_argument("--cs-check", action="store_true", help="逐块 dotnet build 检查非 Unity 完整 C# 类，并用 Roslyn 做全部 C# 围栏语法解析")
+    ap.add_argument("--signal-runtime", action="store_true",
+                    help="用真实 Godot 运行信号发射探针，验证正确回调投递与错误实参的运行期报错行为")
     ap.add_argument("--dotnet", default=os.environ.get("DOTNET_BIN", "dotnet"), help="dotnet CLI 路径")
     ap.add_argument("--cs-sdk-version", default=CS_SDK_VERSION)
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 4))
@@ -791,14 +1068,15 @@ def main() -> int:
     if args.selftest:
         return run_selftest()
 
-    any_mode = args.script_blocks or args.wrap_fragments or args.shader_check or args.cpp_headers or args.cs_check
+    any_mode = (args.script_blocks or args.wrap_fragments or args.shader_check
+                or args.cpp_headers or args.cs_check or args.signal_runtime)
     do_scripts = args.script_blocks or not any_mode
 
     report_lines = []
     failures = 0
     infra_errors = 0
 
-    need_godot = do_scripts or args.wrap_fragments or args.shader_check
+    need_godot = do_scripts or args.wrap_fragments or args.shader_check or args.signal_runtime
     godot = find_godot_binary(args.godot) if need_godot else ""
     if need_godot and not godot:
         msg = "未找到 Godot 可执行文件（基础设施异常）：请用 --godot 指定或设置 GODOT_BIN 环境变量。"
@@ -849,13 +1127,38 @@ def main() -> int:
             report_lines.append("[GDShader 编译] --strict 下着色器目标数为 0，拒绝 0/0 假绿（基础设施异常）。")
             infra_errors += 1
         sh_res = run_shader_checks(godot, sources, max(1, args.jobs), args.rendering_driver) if sources else []
-        sh_ok = sum(1 for r in sh_res if r["ok"])
-        mode_desc = f"真实渲染驱动 {args.rendering_driver} 离屏编译" if args.rendering_driver else "纯 --headless ShaderMaterial 挂载（ShaderLanguage 语法/语义编译）"
-        report_lines.append(f"[GDShader 编译] 共收集 {len(sources)} 段 GDShader（围栏 + gdscript 内嵌字符串），方式：{mode_desc}；通过 {sh_ok}/{len(sh_res)}，失败 {len(sh_res) - sh_ok}。")
+        active_sh = [r for r in sh_res if not r.get("skipped")]
+        sh_skip = len(sh_res) - len(active_sh)
+        if strict_empty_guard_fails(args.strict, len(active_sh)):
+            report_lines.append("[GDShader 编译] --strict 下可编译着色器目标数为 0（全部被后端不支持跳过），拒绝 0/0 假绿。")
+            infra_errors += 1
+        sh_ok = sum(1 for r in active_sh if r["ok"])
+        if args.rendering_driver:
+            sample_ad = next((r.get("adapter", "") for r in active_sh if r.get("adapter")), "")
+            mode_desc = f"真实渲染驱动 {args.rendering_driver} 真实后端设备编译（设备: {sample_ad}；断言适配器非空防 dummy 回退）"
+        else:
+            mode_desc = "纯 --headless ShaderMaterial 挂载（ShaderLanguage 语法/语义编译）"
+        skip_note = f"；另跳过 {sh_skip} 段后端不支持类型（OpenGL3 不支持 compute/fog，非编译通过也不计失败）" if sh_skip else ""
+        report_lines.append(f"[GDShader 编译] 共收集 {len(sources)} 段 GDShader（围栏 + gdscript 内嵌字符串），方式：{mode_desc}；通过 {sh_ok}/{len(active_sh)}，失败 {len(active_sh) - sh_ok}{skip_note}。")
         if not args.rendering_driver:
             report_lines.append("  边界说明：--headless 走 dummy RenderingServer，会执行 Godot ShaderLanguage 完整语法与语义编译，但不生成后端驱动 SPIR-V/HLSL 二进制；本机可用 --rendering-driver vulkan/opengl3/d3d12 追加真实后端编译验证。")
-        report_lines += _format_block_failures("GDShader 失败明细：", sh_res)
-        failures += len(sh_res) - sh_ok
+        report_lines += _format_block_failures("GDShader 失败明细：", active_sh)
+        failures += len(active_sh) - sh_ok
+
+    if need_godot and args.signal_runtime:
+        try:
+            sr_res = run_signal_runtime_checks(godot)
+        except Exception as exc:
+            report_lines.append(f"[Signal 运行期契约] 运行异常（基础设施异常）：{exc}")
+            infra_errors += 1
+            sr_res = []
+        if sr_res or strict_empty_guard_fails(args.strict, len(sr_res)):
+            sr_ok = sum(1 for r in sr_res if r["ok"])
+            report_lines.append(
+                f"[Signal 运行期契约] 真实 Godot 运行 {len(sr_res)} 个信号发射探针（验证回调投递与错误实参运行期报错；"
+                f"Godot 对回调参数错进程 rc 仍为 0，按 ERROR 输出判据判定）；符合预期 {sr_ok}/{len(sr_res)}，失败 {len(sr_res) - sr_ok}。")
+            report_lines += _format_block_failures("信号运行期失败明细：", sr_res)
+            failures += len(sr_res) - sr_ok
 
     if args.cpp_headers:
         try:
@@ -885,13 +1188,28 @@ def main() -> int:
                 report_lines.append("[C# dotnet build] --strict 下完整 C# 类目标数为 0，拒绝 0/0 假绿（基础设施异常）。")
                 infra_errors += 1
             cs_ok = sum(1 for r in cs_res if r["ok"])
+            unity_skip = cs_info["unity"] + cs_info.get("unity_frag", 0)
             report_lines.append(
-                f"[C# dotnet build] C# 围栏共 {cs_info['total']} 个：跳过 Unity 对照 {cs_info['unity']} 个、"
-                f"非完整类教学片段 {cs_info['nonclass']} 个（后两类由 verify_book.py 静态规则覆盖）；"
+                f"[C# dotnet build] C# 围栏共 {cs_info['total']} 个：跳过 Unity 对照 {unity_skip} 个"
+                f"（含 using/继承类块 {cs_info['unity']} 个、Unity API 片段 {cs_info.get('unity_frag', 0)} 个，需 Unity 程序集）、"
+                f"非完整类教学片段 {cs_info['nonclass']} 个（由 Roslyn 语法解析与 verify_book.py 静态规则覆盖）；"
                 f"实际用 Godot.NET.Sdk/{args.cs_sdk_version} 逐块 dotnet build（警告视为错误）编译完整类 "
                 f"{len(cs_res)} 个，通过 {cs_ok}/{len(cs_res)}，失败 {len(cs_res) - cs_ok}。")
             report_lines += _format_block_failures("C# 编译失败明细：", cs_res)
             failures += len(cs_res) - cs_ok
+
+            try:
+                cs_all = _collect_all_cs_blocks(args.articles_dir)
+                syn_res = run_cs_syntax_checks(cs_all, dotnet_bin)
+                syn_ok = sum(1 for r in syn_res if r["ok"])
+                report_lines.append(
+                    f"[C# Roslyn 语法解析] 用 Roslyn Microsoft.CodeAnalysis.CSharp 4.11.0（NuGet 固定包）对全部 C# 围栏 "
+                    f"（含 Unity 对照与教学片段）做编译器语法树解析：通过 {syn_ok}/{len(syn_res)}，失败 {len(syn_res) - syn_ok}。")
+                report_lines += _format_block_failures("C# 语法解析失败明细：", syn_res)
+                failures += len(syn_res) - syn_ok
+            except Exception as exc:
+                report_lines.append(f"[C# Roslyn 语法解析] 无法执行（基础设施异常）：{exc}")
+                infra_errors += 1
 
     report_lines.append("")
     report_lines.append(f"模式：{'strict（阻断）' if args.strict else 'advisory（只报告）'}；严格判据失败项合计 {failures}，检查基础设施异常 {infra_errors}。")

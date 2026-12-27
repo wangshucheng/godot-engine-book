@@ -99,7 +99,7 @@
    - 方法、属性、信号、枚举常量、全局类名以 4.7.2 官方类参考索引为准；`getter/setter` 背后的属性也在索引内。
    - Godot 3 残留写法判错：数组/字典清空判断用 `.is_empty()`，不写 `.empty()`；信号连接用 `signal.connect(callable)`，不用 `connect("sig", self, "...")` 旧式签名除非显式说明版本差异。
    - `Input`、`Vector3` 等 Godot 类型不会因为是 Unity 同名词而被豁免。
-   - C# 示例调用 Godot 已知类型方法时按官方成员核对（C# 为 PascalCase 方法名）。
+   - C# 示例调用 Godot 已知类型方法时按官方成员核对（C# 为 PascalCase 方法名）；全部 `csharp` 围栏须通过 Roslyn 编译器语法树解析（注意顶层语句必须放在类型声明之前 `CS8803`、局部函数不能带 `private` 修饰符 `CS0106`、字段初始化器中即使写在 lambda 内也不能引用实例字段 `CS0236`——闭包捕获变量放到方法体内最稳），完整非 Unity 类还须通过 `dotnet build`（警告视为错误）。
    - C++ `godot::` 命名空间类名、`memnew(...)` 类名须在官方索引或当前示例已声明的自定义类中；`#include <godot_cpp/...>` 路径以固定版本 `godot-cpp`（4.7 示例对应官方 tag `10.0.1-stable`）的静态头与 `gdextension/extension_api-4-7.json` 生成头清单（`tools/godot_cpp_headers_4.7.txt`）为准。
    - GDShader 按 `shader_type`（`spatial` / `canvas_item` / `particles` 等）检查内建变量合法性；不把 GLSL 原生写法直接混进 Godot `Shader` 内建输出名。
    - 常用 API 的精确签名别凭习惯猜（均已由真编译验证过）：
@@ -116,17 +116,17 @@
 5. **真实引擎编译门禁（`tools/check_gdscript_syntax.py`）**：
    - **GDScript 脚本级块**（列 0 含 `extends` 或 `class_name` 的围栏）：CI 阻断范围，100% 通过 Godot 4.7.2 `--check-only`。本地复跑：`python tools/check_gdscript_syntax.py --godot <二进制> --script-blocks --strict`。
      - 引用跨块自定义 `class_name` 时，门禁先写全库 `class_name` 脚本并跑 `--import` 生成全局类缓存再编译；同篇其它代码块才定义的裸函数/变量引用不会自动豁免，应补全方法实现或改为参数传入。
-     - **已实测的编译检查边界**：`Signal.emit(...)` 在 GDScript 里是可变参数方法，`.emit(1, 2)` 这类实参个数/类型不符**不**在 `--check-only` 报解析错误（属运行期报错）；发射未声明的信号名 `typo_sig.emit(...)` 会在编译期报 `Identifier not declared`。因此重要信号发射仍需在真实场景里跑起来验证。同理，函数体内局部运行期逻辑、资源在 `load()` 路径下运行时是否存在，也不靠 `--check-only` 保证。
+     - **信号发射实参与 `--check-only` 边界**：`Signal.emit(...)` 在 GDScript 里是可变参数方法，`.emit(1, 2)`、`.emit()` 漏参或类型不符**不**在 `--check-only` 报解析错误（运行期调用已连接回调时才报错，且进程退出码常为 0，引擎输出 `ERROR: Error calling from signal ...`）；发射未声明信号名 `typo_sig.emit(...)` 在编译期报 `Identifier not declared`。因此书内静态门禁另用 `signal_emit` 在能解析签名时核对 `.emit` 与字面量 `emit_signal` 的实参个数和简单字面量类型，CI 另用 `--signal-runtime` 8 个真实发射探针验证回调投递与运行期报错契约；无监听者时的业务信号逻辑、函数体运行期逻辑与 `load()` 运行时资源是否存在仍需在具体场景里运行验证。
      - 非脚本级教学片段（其余约 400 个围栏）100% 由 `verify_book.py` 静态 `api` / `syntax` 检查；`--wrap-fragments` 提供确定性 `extends Node` 类体/函数体包装试编译统计（只加外壳不编造跨片段变量/函数实现，CI 仅作报告统计，不加 `--strict` 不阻断）。
    - **外部路径与 `preload`**：`preload("res://...")` 要求文件在解析期就存在；书稿示例中读者工程自建的脚本/场景/贴图/音频路径一律改用 `load(...) as <具体类型>` 并做 `null` 判空（或 `@export` 让编辑器拖入），在正文说明路径需按工程替换。
    - **GDShader 编译门禁**（`--shader-check`，CI 阻断）：对含 `shader_type ...;` 语句的独立 `glsl` 围栏与 `gdscript` 三引号内嵌着色器，在 `--headless` 下把 `Shader` 赋给 `ShaderMaterial` 触发 Godot `ShaderLanguage` 完整语法与语义编译。
      - 判定看输出里的 `SHADER ERROR` / `Shader compilation failed`（Godot 报 shader 编译错误时进程退出码仍可能是 0，绝只看退出码）。
-     - 边界：`--headless` 走 dummy RenderingServer，不生成 RHI 驱动二进制（SPIR-V/HLSL 驱动层编译）。本机有 GPU 时可追加真实后端编译：`--shader-check --rendering-driver vulkan`（或 `opengl3` / `d3d12`）离屏窗口编译。书内全部 GDShader 已在本机 Vulkan / OpenGL3 / D3D12 三个真实后端下实测通过。
+     - 边界与真实后端补充：`--headless` 走 dummy RenderingServer，不生成驱动二进制；CI 除 headless 外还在 `xvfb-run` 下用 Mesa **lavapipe** 软件 Vulkan 跑真实 Vulkan RHI 编译门禁（全 28 段在 lavapipe 与 NVIDIA Vulkan/D3D12 均实测 28/28）。OpenGL3（GLES3）不支持 `compute`/`fog` 两类着色器，故 OpenGL3 报告为 26/26 通过并单列跳过 2 段后端不支持类型（不计入通过也不计失败）。工具 RHI 模式强制断言适配器名非空且驱动匹配，防止 dummy RS 假回退（不能只看 `get_current_rendering_driver_name()`）。
      - 常见 GDShader 错误：注释只用 `//` 不写 `#`；没有 `vec3(int)` 构造（写 `vec3(float(i))`）；`TEXTURE` 只在 `canvas_item` 有（`spatial` 材质写显式 `uniform sampler2D`）；粒子着色器没有 `randf()`（用 `INDEX`/`RANDOM_SEED` 加整数哈希函数）也没有 `POSITION`/`ROTATION` 变量（粒子位置写 `TRANSFORM[3].xyz`）；节点常量 `GPUParticles3D.EMIT_FLAG_*`（给 `emit_particle` 用）与着色器内建 `FLAG_EMIT_*`（给 `emit_subparticle` 用，注意是 `ROT_SCALE`）不要混为一谈。
-   - **C++ `godot_cpp` 头路径门禁**（`--cpp-headers`，CI 阻断）：所有 `#include <godot_cpp/...>` 必须存在于 `tools/godot_cpp_headers_4.7.txt`（git 静态头 + 按官方 `binding_generator.py` 规则从 `extension_api-4-7.json` 生成的完整类/内建类型头集合，共 1,150 个；注意 `classes/*.hpp` 是构建时生成的，不在 git 源码树里，不能只用 git tree 判断它们不存在）。
+   - **C++ `godot_cpp` 头路径门禁**（`--cpp-headers`，CI 阻断）：所有 `#include <godot_cpp/...>` 必须存在于 `tools/godot_cpp_headers_4.7.txt`（git 静态头 + 按官方仓库根 `binding_generator.py` 规则从 `extension_api-4-7.json` 生成的完整类/内建类型头集合，共 1,150 个；注意 `classes/*.hpp` 是构建时生成的，不在 git 源码树里，不能只用 git tree 判断它们不存在）。第 69 篇自包含示例（`Summator`/`MotionSprite`）另由 `tools/verify_gdextension_build.py` 在 CI 做真实 SCons 全量编译并在 Godot 中加载运行断言（依赖完整引擎源码树的自定义模块和示意第三方库 `libsoundfx` 片段不做全量链接，如实写明）。
    - **C# 编译门禁**（`--cs-check`，CI 阻断）：
-     - 对非 Unity、含完整类声明的 `csharp` 块逐个建独立临时工程 `dotnet build`（`Godot.NET.Sdk/4.7.2`、`net8.0`、`TreatWarningsAsErrors=true`）；Unity 对照块与非完整类教学语句片段不计入编译数（报告里分开列数，并由静态 `api` 规则覆盖）。
-     - C# 侧已验证的硬规则：继承 `GodotObject`（如 `Node`）的类必须加 `partial`（否则分析器报 `GD0001`）；`Vector2`/`Vector3` 是值类型，`Velocity` 返回的是副本，要先 `var velocity = Velocity;` 在局部变量上改再 `Velocity = velocity;`（直接 `Velocity += ...` 或 `Velocity.X = ...` 报 `CS1612`）；`GDScript.New()` 返回 `Variant`，要 `.As<Node>()`（或 `.As<GodotObject>()`）转成对象引用后才能 `.Call` / `.Get`；缺 `using System;` 时 `Func<,>` 等类型直接编译失败。
+     - 对非 Unity、含完整类声明的 `csharp` 块逐个建独立临时工程 `dotnet build`（`Godot.NET.Sdk/4.7.2`、`net8.0`、`TreatWarningsAsErrors=true`，当前 6/6）；同时用 Roslyn（NuGet 固定 `Microsoft.CodeAnalysis.CSharp` `4.11.0`，跨 SDK 版本依赖一致）对**全部 18 个** `csharp` 围栏（含 Unity 对照与片段）做编译器语法树解析（当前 18/18 0 语法错误）。分类按剥离注释后的代码区分：Unity 类块 5、纯 Unity API 片段 5（`GameObject` 等）、非完整非 Unity 片段 2；Unity 对照依赖 Unity 程序集，不在 Godot.NET.Sdk 下做语义 `dotnet build`。
+     - C# 侧已验证的硬规则：继承 `GodotObject`（如 `Node`）的类必须加 `partial`（否则分析器报 `GD0001`）；`Vector2`/`Vector3` 是值类型，`Velocity` 返回的是副本，要先 `var velocity = Velocity;` 在局部变量上改再 `Velocity = velocity;`（直接 `Velocity += ...` 或 `Velocity.X = ...` 报 `CS1612`）；`GDScript.New()` 返回 `Variant`，要 `.As<Node>()`（或 `.As<GodotObject>()`）转成对象引用后才能 `.Call` / `.Get`；缺 `using System;` 时 `Func<,>` 等类型直接编译失败；C# 顶层语句示例必须把执行语句放在类型声明之前（`CS8803`），局部函数不带 `private` 等访问修饰符（`CS0106`），闭包捕获的局部变量写在方法体内（避免字段初始化器引用实例成员 `CS0236`）。
 
 ---
 
