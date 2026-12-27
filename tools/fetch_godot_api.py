@@ -4,7 +4,7 @@
 
 步骤：
   1. 通过 GitHub tree API 列出 godotengine/godot@<tag> 下所有类参考 XML；
-  2. 并行下载（优先 jsDelivr CDN，失败回落 github.com/raw）；
+  2. 并行下载（按 MIRRORS 列表顺序依次回落：首项 github.com raw，随后 gcore / fastly / cdn.jsdelivr CDN）；
   3. 解析成紧凑索引（类 → 方法 / 属性 / 信号 / 常量 / 枚举 / 属性类型）。
 
 用法:
@@ -12,8 +12,8 @@
     python tools/fetch_godot_api.py --tag 4.7-stable  # 换基线
     python tools/fetch_godot_api.py --index-only    # 只用已下载的 XML 重建索引
 
-注意：raw.githubusercontent.com 在部分网络下不可达，本脚本优先走
-      https://cdn.jsdelivr.net/gh/godotengine/godot@<tag>/... 这条 CDN。
+注意：raw.githubusercontent.com 在部分网络下不可达，本脚本镜像首项使用
+      https://github.com/godotengine/godot/raw/refs/tags/<tag>/... ，不可达时再依次走 jsDelivr 镜像。
 """
 import argparse
 import io

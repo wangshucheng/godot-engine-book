@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import io
 import json
 import os
@@ -529,17 +530,25 @@ class Allowlist:
         if not os.path.exists(path):
             return
         with io.open(path, encoding="utf-8") as f:
-            for raw in f:
+            for lineno, raw in enumerate(f, 1):
                 line = raw.strip()
                 if not line or line.startswith("#"):
                     continue
                 parts = line.split("|", 2)
-                if len(parts) < 2:
-                    continue
+                if len(parts) != 3:
+                    raise ValueError(f"白名单第 {lineno} 行格式错误（应为 rule|token@文件名.md|依据理由）：{line[:60]}")
                 rule = parts[0].strip()
-                token = parts[1].strip()
-                reason = parts[2].strip() if len(parts) > 2 else ""
-                self.entries[f"{rule}|{token}"] = reason
+                tok_part = parts[1].strip()
+                reason = parts[2].strip()
+                tok, at, fn = tok_part.rpartition("@")
+                if not rule or not tok or not at or not fn or not fn.endswith(".md") or " " in tok_part:
+                    raise ValueError(f"白名单第 {lineno} 行 rule/token@文件名 不合法（须含精确 token@文件名.md 与非空 rule）：{line[:60]}")
+                if not reason:
+                    raise ValueError(f"白名单第 {lineno} 行缺少依据理由：{line[:60]}")
+                key = f"{rule}|{tok_part}"
+                if key in self.entries:
+                    raise ValueError(f"白名单第 {lineno} 行重复条目键 {key}")
+                self.entries[key] = reason
 
     def allows(self, rule: str, token: str, filename: str = "") -> bool:
         # 纪律强制在代码层生效：只认精确到当前文件的 rule|token@filename 键；
@@ -703,7 +712,47 @@ def _resolve_local_target(rel_base: str, target: str):
     return rel_t
 
 
-def check_local_links(book: Book, filename: str, text: str, base_dir: str = "", tracked=None):
+def _is_gitignored_path(rel_posix: str, root: str = ROOT) -> bool:
+    """无 git ls-files 时的保守 .gitignore 匹配：命中忽略文件/目录模式即视为不可链接目标。"""
+    gi_path = os.path.join(root, ".gitignore")
+    if not os.path.isfile(gi_path):
+        return False
+    p = rel_posix.strip("/")
+    if not p or p == ".":
+        return False
+    segs = p.split("/")
+    ignored = False
+    with io.open(gi_path, encoding="utf-8", errors="replace") as f:
+        for raw in f:
+            s = raw.strip()
+            if not s or s.startswith("#"):
+                continue
+            neg = s.startswith("!")
+            if neg:
+                s = s[1:].strip()
+            if s.startswith("\\"):
+                s = s[1:]
+            anchored = s.startswith("/")
+            s = s.lstrip("/")
+            dir_only = s.endswith("/")
+            s = s.rstrip("/")
+            if not s:
+                continue
+            matched = False
+            if anchored or "/" in s:
+                if fnmatch.fnmatch(p, s) or p.startswith(s + "/") or p == s:
+                    matched = True
+            if not matched:
+                for seg in segs:
+                    if fnmatch.fnmatch(seg, s):
+                        matched = True
+                        break
+            if matched:
+                ignored = not neg
+    return ignored
+
+
+def check_local_links(book: Book, filename: str, text: str, base_dir: str = "", tracked=None, h1_by_file=None):
     """校验内部链接目标是否存在于受控文件集合（默认 git ls-files）中。
 
     先去掉代码围栏与行内代码，避免 GDScript 数组转换或示例 Markdown 被当成链接。
@@ -728,29 +777,36 @@ def check_local_links(book: Book, filename: str, text: str, base_dir: str = "", 
     md_spans = []
     for m in MD_LINK_RE.finditer(prose):
         target = m.group(1) if m.group(1) is not None else m.group(2)
-        matches.append((m.start(), target))
+        link_text = m.group(0)[1:m.group(0).index("](")]
+        matches.append((m.start(), target, link_text))
         md_spans.append((m.start(), m.end()))
     for m in AUTOLINK_RE.finditer(prose):
         if any(s <= m.start() and m.end() <= e for s, e in md_spans):
             continue
-        matches.append((m.start(), m.group(1)))
+        matches.append((m.start(), m.group(1), ""))
     matches.sort(key=lambda x: x[0])
 
-    for pos, target in matches:
+    for pos, target, link_text in matches:
         if not target:
             continue
         rel_t = _resolve_local_target(rel_base, target)
         if rel_t is None:
             continue
+        line_no = prose[:pos].count("\n") + 1
         if tracked is not None:
             key = rel_t.rstrip("/")
             ok = rel_t in tracked or key in dirs or rel_t == "."
         else:
-            ok = os.path.exists(os.path.join(ROOT, rel_t.replace("/", os.sep)))
+            ok = os.path.exists(os.path.join(ROOT, rel_t.replace("/", os.sep))) and not _is_gitignored_path(rel_t)
         if not ok:
-            line_no = prose[:pos].count("\n") + 1
             book.add("structure", "error", filename, line_no,
                      f"内部链接目标不存在或未纳入 git 跟踪：{target}")
+        if h1_by_file and rel_t in h1_by_file and link_text:
+            for bm in re.finditer(r"《([^》]+)》", link_text):
+                title = bm.group(1).strip()
+                if title and title not in h1_by_file[rel_t]:
+                    book.add("structure", "error", filename, line_no,
+                             f"链接文字书名号《{title}》与目标篇 H1 不符（目标 H1：{h1_by_file[rel_t]}）")
 
 
 def parse_sidebar(sidebar_text: str):
@@ -895,6 +951,36 @@ def check_tail_sections(book: Book, name: str, text: str):
         book.add("structure", "error", name, 1, "篇末缺少「Godot 版本」尾注")
 
 
+def check_volume_placement(book: Book, name: str, text: str, sidebar_groups):
+    """核对篇首「本卷定位」的卷名与篇数与 _sidebar 分组一致（第 68 篇/全书总结组写「全书总结」）。"""
+    if name.startswith("appendix-") or not sidebar_groups:
+        return
+    head = "\n".join(strip_fenced(text).split("\n")[:40])
+    m = re.search(r"\*\*本卷定位\*\*[ \t]*[:：][ \t]*([^\n]*)", head)
+    val = m.group(1).strip() if m else ""
+    g = next((grp for grp in sidebar_groups if name in grp[1]), None)
+    if name.startswith("68-") or (g is not None and g[0].strip() == "全书总结"):
+        exp = "全书总结"
+    elif g is not None:
+        exp = re.sub(r"[:：]\s*", " ", g[0].strip(), count=1) + f"（{len(g[1])} 篇）"
+    else:
+        return
+    if val != exp:
+        book.add("structure", "error", name, 1,
+                 f"本卷定位与 _sidebar 分组不一致：期望「{exp}」，实际「{val}」")
+
+
+def check_version_footer_format(book: Book, name: str, text: str):
+    """核对非附录篇末唯一的粗体「Godot 版本」尾注格式与本书基线 4.7.2 一致。"""
+    if name.startswith("appendix-"):
+        return
+    tail = "\n".join(strip_fenced(text).split("\n")[-300:])
+    pat = re.compile(r"^\*\*Godot 版本\*\*[ \t]*[:：][ \t]*4\.x（基线 4\.7\.2[；;].*）[^\n]*$", re.M)
+    if len(pat.findall(tail)) != 1:
+        book.add("structure", "error", name, 1,
+                 "篇末须有唯一的粗体尾注「**Godot 版本**: 4.x（基线 4.7.2；…）」（可附具体差异说明）")
+
+
 def check_prereq_refs(book: Book, name: str, text: str, h1_by_num: dict):
     """校验非附录篇目前置知识里的「第 N 篇/章」引用：
        - 首处文章引用必须用「第 N 篇」，不能用「第 N 章」；
@@ -954,11 +1040,17 @@ ROOT_LINK_FILES = ("README.md", "_cover.md", "_sidebar.md", "CONTRIBUTING.md", "
 
 def rule_structure(book: Book, articles):
     tracked = git_tracked_files()
+    h1_by_file = {}
+    for _n, _t in articles:
+        for _l in _t.split("\n"):
+            if _l.startswith("# "):
+                h1_by_file["articles/" + _n] = _l[2:].strip()
+                break
     for root_file in ROOT_LINK_FILES:
         path = os.path.join(ROOT, root_file)
         if os.path.exists(path):
             content = io.open(path, encoding="utf-8", newline="").read()
-            check_local_links(book, root_file, content, tracked=tracked)
+            check_local_links(book, root_file, content, tracked=tracked, h1_by_file=h1_by_file)
             if root_file in ("README.md", "_cover.md"):
                 check_baseline_consistency(book, root_file, content)
             cr_count = content.count("\r")
@@ -966,7 +1058,7 @@ def rule_structure(book: Book, articles):
                 book.add("structure", "error", root_file, 1,
                          f"文件含 {cr_count} 处 CR 行尾字符（项目由 .gitattributes eol=lf 统一要求 LF 行尾）")
 
-    sb_files, _ = parse_sidebar(io.open(os.path.join(ROOT, "_sidebar.md"), encoding="utf-8").read()) \
+    sb_files, sb_groups = parse_sidebar(io.open(os.path.join(ROOT, "_sidebar.md"), encoding="utf-8").read()) \
         if os.path.exists(os.path.join(ROOT, "_sidebar.md")) else ([], [])
     art_names = [n for n, _ in articles]
     h1_by_num = {}
@@ -994,16 +1086,18 @@ def rule_structure(book: Book, articles):
                 book.add("structure", "error", name, 1,
                          "代码围栏不闭合：存在未闭合的 ``` 起始标记")
         check_table_columns(book, name, text)
-        check_local_links(book, "articles/" + name, text, tracked=tracked)
+        check_local_links(book, "articles/" + name, text, tracked=tracked, h1_by_file=h1_by_file)
         if text.count("\r"):
             book.add("structure", "error", name, 1,
                      f"文件含 {text.count(chr(13))} 处 CR 行尾字符（统一要求 LF 行尾）")
         check_article_h1_headings(book, name, text)
         check_front_matter(book, name, text)
+        check_volume_placement(book, name, text, sb_groups)
         check_prereq_refs(book, name, text, h1_by_num)
         check_baseline_consistency(book, name, text)
         check_prev_next(book, name, text, sb_files)
         check_tail_sections(book, name, text)
+        check_version_footer_format(book, name, text)
 
 
 # --------------------------------------------------------------------------- #
@@ -2759,6 +2853,95 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
     extra_final_cases.append(("--rules 拼错规则名抛 ValueError", _rules_raises("not_a_rule"), True))
     extra_final_cases.append(("--rules 空串或空白列表抛 ValueError", _rules_raises("  ,  "), True))
     extra_final_cases.append(("--rules 部分正确部分拼错仍拒绝", _rules_raises("api,not_a_rule"), True))
+
+    # Deferred minors 收口自检（M1/M7/M8）
+    def _mc(desc, fn):
+        try:
+            got = bool(fn())
+        except Exception:
+            got = False
+        extra_final_cases.append(("DeferredMinor: " + desc, got, True))
+
+    def _al_parse_text(txt):
+        import tempfile
+        fd, p = tempfile.mkstemp(suffix=".txt")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                f.write(txt)
+            return Allowlist(p)
+        finally:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+    def _al_bad_raises(txt):
+        try:
+            _al_parse_text(txt)
+            return False
+        except ValueError:
+            return True
+        except Exception:
+            return False
+
+    _mc("M1 白名单缺理由列或单列格式错误抛 ValueError 而非静默跳过",
+        lambda: _al_bad_raises("unknown_class|Foo@a.md\n") and _al_bad_raises("unknown_class\n"))
+    _mc("M1 白名单 token 缺 @文件名 或空文件名抛 ValueError",
+        lambda: _al_bad_raises("unknown_class|Foo|理由\n") and _al_bad_raises("unknown_class|Foo@|理由\n"))
+    _mc("M1 白名单理由为空或重复键抛 ValueError",
+        lambda: _al_bad_raises("unknown_class|Foo@a.md|\n") and _al_bad_raises("unknown_class|Foo@a.md|r1\nunknown_class|Foo@a.md|r2\n"))
+    _mc("M1 合法带分组注释的白名单正常解析且带 @file 生效",
+        lambda: _al_parse_text("# 注释\n## 分组（1 条）\nunknown_class|Foo@a.md|依据说明\n").allows("unknown_class", "Foo", "a.md"))
+
+    def _m7_fallback_checks():
+        from unittest import mock as _m
+        probe_rel = ".audit-tmp/m7_fallback_probe_ignored.md"
+        probe_abs = os.path.join(ROOT, probe_rel)
+        os.makedirs(os.path.dirname(probe_abs), exist_ok=True)
+        try:
+            with io.open(probe_abs, "w", encoding="utf-8", newline="\n") as f:
+                f.write("probe\n")
+            with _m.patch.object(sys.modules[__name__], "git_tracked_files", return_value=None):
+                b1 = Book()
+                check_local_links(b1, "README.md", f"[x]({probe_rel})", tracked=None)
+                b2 = Book()
+                check_local_links(b2, "README.md", f"[x]({os.path.dirname(probe_rel)})", tracked=None)
+                b3 = Book()
+                check_local_links(b3, "README.md", "[x](tools/verify_book.py)", tracked=None)
+            return len(b1.finding_list) > 0 and len(b2.finding_list) > 0 and len(b3.finding_list) == 0
+        finally:
+            if os.path.exists(probe_abs):
+                os.remove(probe_abs)
+    _mc("M7 无 git ls-files 回退时本地存在但被 gitignore 的文件/目录链接仍判死链", _m7_fallback_checks)
+
+    _mc_sb = [("第一卷：A卷", ["01-a.md", "02-b.md"]), ("全书总结", ["68-project-summary.md"])]
+    _mc("M8 本卷定位与卷名/篇数一致时不误报",
+        lambda: len(_run_struct(lambda b: check_volume_placement(b, "01-a.md", "> **本卷定位**: 第一卷 A卷（2 篇）\n", _mc_sb))) == 0)
+    _mc("M8 本卷定位篇数或卷名与侧边栏不符被抓",
+        lambda: len(_run_struct(lambda b: check_volume_placement(b, "01-a.md", "> **本卷定位**: 第一卷 A卷（3 篇）\n", _mc_sb))) > 0
+        and len(_run_struct(lambda b: check_volume_placement(b, "01-a.md", "> **本卷定位**: 第二卷 B卷（2 篇）\n", _mc_sb))) > 0)
+    _mc("M8 第 68 篇本卷定位必须为全书总结",
+        lambda: len(_run_struct(lambda b: check_volume_placement(b, "68-project-summary.md", "> **本卷定位**: 全书总结\n", _mc_sb))) == 0
+        and len(_run_struct(lambda b: check_volume_placement(b, "68-project-summary.md", "> **本卷定位**: 第八卷 X卷（7 篇）\n", _mc_sb))) > 0)
+    _mc("M8 Godot 版本粗体尾注符合基线格式不误报且附录跳过",
+        lambda: len(_run_struct(lambda b: check_version_footer_format(b, "02-b.md", "## 延伸阅读\n- x\n\n**Godot 版本**: 4.x（基线 4.7.2；本文涉及的版本差异已在行内标注）\n"))) == 0
+        and len(_run_struct(lambda b: check_version_footer_format(b, "appendix-a-glossary.md", "无尾注"))) == 0)
+    _mc("M8 Godot 版本只有文字提及、非粗体、旧短格式或错基线均被抓",
+        lambda: all(len(_run_struct(lambda b, t=t: check_version_footer_format(b, "02-b.md", t))) > 0 for t in (
+            "## 延伸阅读\nGodot 版本相关说明\n",
+            "## 延伸阅读\nGodot 版本: 4.x（基线 4.7.2；说明）\n",
+            "## 延伸阅读\n**Godot 版本**: 4.x\n",
+            "## 延伸阅读\n**Godot 版本**: 4.x（基线 4.3；说明）\n",
+        )))
+
+    _h1_map = {"articles/02-b.md": "第 2 篇：场景树架构"}
+    _trk = {"articles/01-a.md", "articles/02-b.md", "tools/verify_book.py"}
+    _mc("M8 本地文章链接文字《...》与目标 H1 相符不误报",
+        lambda: len(_run_struct(lambda b: check_local_links(b, "articles/01-a.md", "[《场景树架构》](02-b.md) [《第 2 篇：场景树架构》](02-b.md)", tracked=_trk, h1_by_file=_h1_map))) == 0)
+    _mc("M8 本地文章链接文字《...》与目标 H1 不符被抓",
+        lambda: len(_run_struct(lambda b: check_local_links(b, "articles/01-a.md", "[《另一本书名》](02-b.md)", tracked=_trk, h1_by_file=_h1_map))) > 0)
+    _mc("M8 外部链接或非文章文件链接的书名号文字不强行比对 H1",
+        lambda: len(_run_struct(lambda b: check_local_links(b, "articles/01-a.md", "[《外部书名》](https://example.com/x) [《工具脚本》](../tools/verify_book.py)", tracked=_trk, h1_by_file=_h1_map))) == 0)
 
     for desc, got, exp in extra_final_cases:
         if got == exp:

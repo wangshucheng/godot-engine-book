@@ -10,7 +10,6 @@
 | `docsify/lib/themes/vue.css` | `docsify@4.13.1` | `lib/themes/vue.css` | 已移除指向 `fonts.googleapis.com` 的外部字体 URL（改由 `index.html` 系统字体栈提供），其余规则保持上游原样 |
 | `docsify/lib/plugins/search.min.js` | `docsify@4.13.1` | `lib/plugins/search.min.js` | 官方内置搜索插件 |
 | `docsify/lib/plugins/zoom-image.min.js` | `docsify@4.13.1` | `lib/plugins/zoom-image.min.js` | 官方图片缩放插件 |
-| `docsify/lib/plugins/emoji.min.js` | `docsify@4.13.1` | `lib/plugins/emoji.min.js` | 官方 Emoji 插件 |
 | `prism/components/prism-c.min.js` 等 9 个语言包 | `prismjs@1.30.0` | `components/prism-*.min.js` | c / cpp / csharp / glsl / gdscript / bash / python / yaml / ini；加载顺序保证 `c` 在 `cpp`/`csharp`/`glsl` 之前 |
 | `docsify-pagination/docsify-pagination.min.js` | `docsify-pagination@2.10.1` | `dist/docsify-pagination.min.js` | 上一章节 / 下一章节导航插件 |
 | `docsify-pagination/src/stylesheet.css` | `docsify-pagination@2.10.1` | `src/stylesheet.css` | 分页条样式 |
@@ -20,6 +19,7 @@
 
 - `external-script`：允许 Markdown 动态注入外部 `<script>`，存在安全与离线风险，已从页面彻底移除（`index.html` 也不再引用它）。
 - `docsify-toc`：会额外生成一块大目录，与 `loadSidebar` 侧边栏目录重复（首屏被大段目录占满）。已移除，只保留核心侧边栏 `loadSidebar` + `subMaxLevel` 章内目录。
+- `emoji` 插件（`emoji.min.js`）：docsify 4.13 已弃用该插件（加载即打印弃用 `console.info`），docsify 核心本身已原生处理 Unicode Emoji，故已从页面移除引用并删除本地文件；正文中的 ✅、📌 等 Unicode 符号照常显示。
 
 ## 许可证与维护
 
