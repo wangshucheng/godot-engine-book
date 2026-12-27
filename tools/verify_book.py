@@ -14,7 +14,7 @@
                篇首前置元信息 / prev-next 与 _sidebar 顺序一致 / 篇末小节
     syntax     GDScript 解析期错误（脚本级 extends、class_name 数量、同作用域 func 重名、
                成员遮蔽、括号配对、缩进混用、非法换行续行、非 Node 基类用 self 节点 API）
-    api        代码块与正文里的 Godot API 是否真实存在（比对基线版本的官方类参考）
+    api        代码块与正文里的 Godot API 是否真实存在（比对基线版本的官方类参考），含 signal_emit 信号实参个数/字面量类型核对
     stats      README / 封面 / 68 / 自报字数尾注的统计读数是否与书稿实测一致
     perf       性能数字是否带测试条件或「示意数据」标注
 
@@ -468,6 +468,19 @@ class ApiIndex:
     def signals(self, cls: str) -> set:
         return self._members(cls, "s")
 
+    def signal_signature(self, cls: str, name: str):
+        """返回内置信号按声明顺序的参数类型列表；信号不存在返回 None。"""
+        if not cls:
+            return None
+        for c in self.chain(cls):
+            e = self.classes.get(c)
+            if not e:
+                continue
+            sg = e.get("sg") or {}
+            if name in sg:
+                return list(sg[name])
+        return None
+
     def constants(self, cls: str) -> set:
         acc = set()
         for c in self.chain(cls):
@@ -625,6 +638,7 @@ class Scope:
     funcs: set = field(default_factory=set)
     signals: set = field(default_factory=set)
     declared: set = field(default_factory=set)
+    sig_specs: dict = field(default_factory=dict)
 
 
 FUNC_RE = re.compile(r"^\s*(?:@\w+\s+)*(?:static\s+)?func\s+([A-Za-z_]\w*)\s*\(", re.M)
@@ -634,6 +648,84 @@ CLASS_RE = re.compile(r"^\s*(?:class_name\s+|class\s+)([A-Za-z_]\w*)", re.M)
 VAR_RE = re.compile(r"^\s*(?:@\w+\s+)*var\s+([A-Za-z_]\w*)", re.M)
 CONST_RE = re.compile(r"^\s*const\s+([A-Za-z_]\w*)", re.M)
 FOR_RE = re.compile(r"^\s*for\s+([A-Za-z_]\w*)\s+in\b", re.M)
+
+
+def _split_top_level_commas(s: str) -> list:
+    parts = []
+    start = 0
+    d = 0
+    for i, ch in enumerate(s):
+        if ch in "([{":
+            d += 1
+        elif ch in ")]}":
+            d -= 1
+        elif ch == "," and d == 0:
+            parts.append(s[start:i])
+            start = i + 1
+    parts.append(s[start:])
+    return parts
+
+
+def parse_custom_signal_defs(code: str) -> dict:
+    """解析 GDScript 自定义信号声明，返回 {信号名: [(参数类型, 是否有默认值), ...]}。"""
+    clean = strip_code(code)
+    out = {}
+    pat = re.compile(r"(?m)^[ \t]*signal[ \t]+([A-Za-z_]\w*)[ \t]*(?:\(([^)\n]*)\))?")
+    for m in pat.finditer(clean):
+        name = m.group(1)
+        inner = (m.group(2) or "").strip()
+        params = []
+        if inner:
+            for seg in _split_top_level_commas(inner):
+                seg = seg.strip()
+                if not seg:
+                    continue
+                has_default = "=" in seg
+                head = seg.split("=", 1)[0].strip() if has_default else seg
+                pm = re.match(r"([A-Za-z_]\w*)\s*(?::\s*([A-Za-z_]\w*(?:\[[^\]]*\])?))?", head)
+                if pm:
+                    params.append((pm.group(2) or "Variant", has_default))
+        out[name] = params
+    return out
+
+
+def _iter_call_arg_spans(clean: str, raw: str, pattern: str):
+    """在 clean（注释/字符串已置空格、保留位置）里按括号配对找调用实参，返回 (match, [(raw起,raw止),...]) 非空实参跨度。"""
+    for m in re.finditer(pattern, clean):
+        p0 = clean.rfind("(", m.start(), m.end())
+        if p0 < 0:
+            continue
+        depth = 0
+        close = None
+        for i in range(p0, len(clean)):
+            ch = clean[i]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+                if depth == 0:
+                    if ch == ")":
+                        close = i
+                    break
+        if close is None:
+            continue
+        inner_c = clean[p0 + 1:close]
+        cuts = [0]
+        d = 0
+        for j, ch in enumerate(inner_c):
+            if ch in "([{":
+                d += 1
+            elif ch in ")]}":
+                d -= 1
+            elif ch == "," and d == 0:
+                cuts.append(j)
+        cuts.append(len(inner_c))
+        spans = []
+        for a, b in zip(cuts, cuts[1:]):
+            sa, sb = p0 + 1 + a, p0 + 1 + b
+            if raw[sa:sb].strip():
+                spans.append((sa, sb))
+        yield m, spans
 
 
 def build_scope(code_blocks) -> Scope:
@@ -662,6 +754,7 @@ def build_scope(code_blocks) -> Scope:
         for rx in (VAR_RE, CONST_RE, FOR_RE):
             for m in rx.finditer(clean):
                 sc.declared.add(m.group(1))
+        sc.sig_specs.update(parse_custom_signal_defs(code))
     return sc
 
 
@@ -1154,12 +1247,14 @@ class ApiChecker:
                             part = part.split("=")[0].split("#")[0].strip()
                             if re.match(r"^[A-Za-z_]\w*$", part):
                                 members.add(part)
+                    sigs_map = parse_custom_signal_defs(code)
                     if cname in self.custom_classes:
                         self.custom_classes[cname]["members"].update(members)
+                        self.custom_classes[cname].setdefault("signals", {}).update(sigs_map)
                         if m_ex:
                             self.custom_classes[cname]["base"] = base
                     else:
-                        self.custom_classes[cname] = {"base": base, "members": members}
+                        self.custom_classes[cname] = {"base": base, "members": members, "signals": sigs_map}
                 elif lang == "cpp":
                     clean_cpp = strip_c_family(code)
                     for m in re.finditer(r"\bGDCLASS\(\s*([A-Za-z_]\w*)", clean_cpp):
@@ -1288,6 +1383,85 @@ class ApiChecker:
         snaps = self.infer_var_types_by_line(code, local_classes)
         return snaps[-1] if snaps else {}
 
+    def _lookup_signal_on_class(self, cls, sig_name):
+        if not cls:
+            return None
+        cur = cls
+        g = 0
+        while cur and cur in self.custom_classes and g < 32:
+            g += 1
+            ce = self.custom_classes[cur]
+            if sig_name in (ce.get("signals") or {}):
+                return list(ce["signals"][sig_name])
+            cur = ce.get("base") or "RefCounted"
+        btypes = self.ix.signal_signature(cur, sig_name) if cur else None
+        if btypes is not None:
+            return [(tp, False) for tp in btypes]
+        return None
+
+    def _check_sig_args(self, name, line_no, label, spec, raw, spans):
+        min_args = sum(1 for _, hd in spec if not hd)
+        max_args = len(spec)
+        n = len(spans)
+        if n < min_args or n > max_args:
+            exp_desc = f"{min_args}" if min_args == max_args else f"{min_args}～{max_args}"
+            self.report("signal_emit", name, line_no,
+                        f"信号 `{label}` 发射实参个数错误：传了 {n} 个，声明要求 {exp_desc} 个",
+                        f"signal:{label}")
+            return
+        for i, (sa, sb) in enumerate(spans):
+            if i >= len(spec):
+                break
+            exp_t = spec[i][0]
+            raw_arg = raw[sa:sb].strip()
+            vk = self.literal_kind(raw_arg)
+            if vk and self.type_conflict(exp_t, vk):
+                self.report("signal_emit", name, line_no,
+                            f"信号 `{label}` 第 {i + 1} 个实参类型冲突：字面量为 {vk}，参数声明类型为 {exp_t}",
+                            f"signal:{label}:{i}")
+
+    def check_signal_emits(self, name, code, start_line, scope: Scope, extends, line_types):
+        """对已能确定信号签名的 .emit(...) 与 emit_signal(...) 调用静态核对实参个数与简单字面量类型。"""
+        clean = strip_code(code)
+        raw = code
+        for m, spans in _iter_call_arg_spans(clean, raw, r"(?<![\w.])(?:self\s*\.\s*)?emit_signal\s*\("):
+            if not spans:
+                continue
+            line_no = start_line + 1 + clean[:m.start()].count("\n")
+            raw0 = raw[spans[0][0]:spans[0][1]].strip()
+            sm = re.match(r'&?"([^"]+)"$', raw0)
+            if not sm:
+                continue
+            sname = sm.group(1)
+            spec = None
+            if sname in scope.sig_specs:
+                spec = list(scope.sig_specs[sname])
+            else:
+                spec = self._lookup_signal_on_class(extends, sname)
+            if spec is not None:
+                self._check_sig_args(name, line_no, sname, spec, raw, spans[1:])
+
+        for m, spans in _iter_call_arg_spans(
+                clean, raw, r"(?<![\w.])((?:([A-Za-z_]\w*)\s*\.\s*)?([A-Za-z_]\w*))\s*\.\s*emit\s*\("):
+            obj = m.group(2)
+            sig_name = m.group(3)
+            line_no = start_line + 1 + clean[:m.start()].count("\n")
+            spec = None
+            if obj is None or obj == "self":
+                if sig_name in scope.sig_specs:
+                    spec = list(scope.sig_specs[sig_name])
+                else:
+                    spec = self._lookup_signal_on_class(extends, sig_name)
+            else:
+                lo = clean.count("\n", 0, m.start())
+                if lo < len(line_types):
+                    tp = line_types[lo].get(obj)
+                    if tp and tp != "Signal":
+                        spec = self._lookup_signal_on_class(tp, sig_name)
+            if spec is not None:
+                label = f"{obj}.{sig_name}" if obj and obj != "self" else sig_name
+                self._check_sig_args(name, line_no, label, spec, raw, spans)
+
     # -- GDScript ------------------------------------------------------------ #
     def check_gdscript(self, name, code, start_line, scope: Scope):
         local_classes = set(scope.classes)
@@ -1319,6 +1493,7 @@ class ApiChecker:
                 own_members.add(om.group(1))
         own_members |= local_funcs | scope.signals
         line_types = self.infer_var_types_by_line(code, local_classes)
+        self.check_signal_emits(name, code, start_line, scope, extends, line_types)
         inner_flags = self.compute_inner_class_flags(clean_token_lines)
         self.check_assignment_types(name, code, start_line, line_types,
                                     extends, local_classes)
@@ -2942,6 +3117,53 @@ def run_selftest(index: ApiIndex, allow: Allowlist) -> int:
         lambda: len(_run_struct(lambda b: check_local_links(b, "articles/01-a.md", "[《另一本书名》](02-b.md)", tracked=_trk, h1_by_file=_h1_map))) > 0)
     _mc("M8 外部链接或非文章文件链接的书名号文字不强行比对 H1",
         lambda: len(_run_struct(lambda b: check_local_links(b, "articles/01-a.md", "[《外部书名》](https://example.com/x) [《工具脚本》](../tools/verify_book.py)", tracked=_trk, h1_by_file=_h1_map))) == 0)
+
+    # Boundary 推进自检：Signal.emit / emit_signal 参数个数与字面量类型静态核对
+    def _sig_hits(blocks_txt):
+        b_s = Book()
+        c_s = ApiChecker(index, empty_allow, b_s)
+        c_s.prepass(blocks_txt)
+        for nm_s, tx_s in blocks_txt:
+            c_s.check_file(nm_s, tx_s)
+        return [f for f in b_s.finding_list if f.rule == "signal_emit"]
+
+    def _sc(desc, fn):
+        try:
+            got = bool(fn())
+        except Exception:
+            got = False
+        extra_final_cases.append(("SignalEmit: " + desc, got, True))
+
+    _sc("parse_custom_signal_defs 解析类型与默认参数及无参信号",
+        lambda: (lambda d: d.get("a") == [("int", False), ("String", True)] and d.get("b") == [])(
+            parse_custom_signal_defs('signal a(x: int, s: String = "v")\nsignal b\n')))
+
+    _sc("自定义信号正确参数调用不误报（含字符串实参防清空误判）",
+        lambda: len(_sig_hits([("s.md", "```gdscript\nextends Node\nsignal hit(d: int)\nsignal st(s: String)\nfunc _ready():\n    hit.emit(5)\n    st.emit(\"connecting\")\n```\n")])) == 0)
+
+    _sc("自定义信号 .emit 少参与多参均被抓",
+        lambda: len(_sig_hits([("s.md", "```gdscript\nextends Node\nsignal hit(d: int)\nfunc f():\n    hit.emit()\n    hit.emit(1, 2)\n```\n")])) == 2)
+
+    _sc("自定义信号 .emit 字符串字面量传给 int 参数判类型冲突",
+        lambda: len(_sig_hits([("s.md", "```gdscript\nextends Node\nsignal hit(d: int)\nfunc f():\n    hit.emit(\"abc\")\n```\n")])) >= 1)
+
+    _sc("带默认参数的信号按最小/最大实参范围判定",
+        lambda: len(_sig_hits([("s.md", "```gdscript\nextends Node\nsignal mv(a: int, b: int = 2)\nfunc f():\n    mv.emit(1)\n    mv.emit(1, 3)\n    mv.emit()\n```\n")])) == 1)
+
+    _sc("emit_signal 首参字面量信号名按签名核对个数",
+        lambda: len(_sig_hits([("s.md", "```gdscript\nextends Node\nsignal hit(d: int)\nfunc f():\n    emit_signal(\"hit\", 5)\n    emit_signal(\"hit\")\n```\n")])) == 1)
+
+    _sc("内置信号 timeout 无参数签名可静态核对（传 1 参报错、0 参合法）",
+        lambda: len(_sig_hits([("s.md", "```gdscript\nextends Node\nfunc f():\n    var t := Timer.new()\n    t.timeout.emit(1)\n    t.timeout.emit()\n```\n")])) == 1)
+
+    _sc("自定义 class_name 实例信号的 obj.sig.emit 参数个数可核对",
+        lambda: len(_sig_hits([
+            ("a.md", "```gdscript\nclass_name SigOwnerClsZ\nextends Node\nsignal took(n: int)\n```\n"),
+            ("b.md", "```gdscript\nextends Node\nfunc f():\n    var o := SigOwnerClsZ.new()\n    o.took.emit(1, 2)\n    o.took.emit(3)\n```\n"),
+        ])) == 1)
+
+    _sc("无法确定签名的接收者 .emit 不乱报（精度保护）",
+        lambda: len(_sig_hits([("s.md", "```gdscript\nextends Node\nfunc f():\n    unknown_obj.sig_x.emit(1, 2)\n```\n")])) == 0)
 
     for desc, got, exp in extra_final_cases:
         if got == exp:

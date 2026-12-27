@@ -68,23 +68,67 @@ jobs:
           echo "GODOT_BIN=$PWD/Godot_v4.7.2-stable_linux.x86_64" >> "$GITHUB_ENV"
 
       - name: 引擎检查工具判据自检
-        run: python tools/check_gdscript_syntax.py --selftest
+        run: |
+          python tools/check_gdscript_syntax.py --selftest
+          python tools/verify_gdextension_build.py --selftest
 
       - name: GDScript 脚本级编译门禁（--check-only，100% 通过）
         if: ${{ !cancelled() }}
         run: python tools/check_gdscript_syntax.py --godot "$GODOT_BIN" --script-blocks --strict --report report-gdscript.txt
 
+      - name: 信号运行期契约门禁（真实发射与回调报错验证）
+        if: ${{ !cancelled() }}
+        run: python tools/check_gdscript_syntax.py --godot "$GODOT_BIN" --signal-runtime --strict --report report-signal-runtime.txt
+
       - name: GDShader 着色器编译门禁（ShaderLanguage 编译）
         if: ${{ !cancelled() }}
         run: python tools/check_gdscript_syntax.py --godot "$GODOT_BIN" --shader-check --strict --report report-gdshader.txt
+
+      - name: 安装软件 Vulkan RHI 驱动（Mesa lavapipe）与 Xvfb
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers xvfb
+
+      - name: GDShader 真实 Vulkan RHI 编译门禁（lavapipe 软件 Vulkan 设备，防回退断言）
+        if: ${{ !cancelled() }}
+        env:
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+        run: xvfb-run -a -s "-screen 0 1280x720x24" python tools/check_gdscript_syntax.py --godot "$GODOT_BIN" --shader-check --rendering-driver vulkan --strict --report report-gdshader-rhi.txt
 
       - name: C++ godot_cpp 头文件路径门禁
         if: ${{ !cancelled() }}
         run: python tools/check_gdscript_syntax.py --cpp-headers --strict --report report-cpp-headers.txt
 
-      - name: C# 完整类 dotnet build 门禁（Godot.NET.Sdk 4.7.2）
+      - name: C# dotnet build 与 Roslyn 全量语法解析门禁（Godot.NET.Sdk 4.7.2）
         if: ${{ !cancelled() }}
         run: python tools/check_gdscript_syntax.py --cs-check --strict --report report-csharp.txt
+
+      - name: 安装 SCons（固定 4.10.1）
+        if: ${{ !cancelled() }}
+        run: python -m pip install "scons==4.10.1"
+
+      - name: 恢复 GDExtension 增量构建缓存
+        if: ${{ !cancelled() }}
+        uses: actions/cache@v4
+        with:
+          path: .gdcpp-ci-cache/build
+          key: gdext-linux-gcpp7d69bf-scons410-api47-${{ hashFiles('articles/69-gdextension-basics.md', 'tools/verify_gdextension_build.py') }}
+          restore-keys: gdext-linux-gcpp7d69bf-scons410-api47-
+
+      - name: 拉取 godot-cpp 固定版本源码（tag 10.0.1-stable 对应 commit 7d69bf）
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v4
+        with:
+          repository: godotengine/godot-cpp
+          ref: 7d69bf214ce5f4bd2a75ce9047f606bdd536e679
+          path: .gdcpp-ci-cache/godot-cpp-src
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: GDExtension SCons 全量构建与 Godot 加载冒烟门禁
+        if: ${{ !cancelled() }}
+        run: python tools/verify_gdextension_build.py --godot "$GODOT_BIN" --godot-cpp-dir .gdcpp-ci-cache/godot-cpp-src --work-dir .gdcpp-ci-cache/build --platform linux --jobs 4 --scons-timeout 1200 --strict --report report-gdextension.txt
 
       - name: 教学片段包装试编译统计（报告用，不阻断）
         if: ${{ !cancelled() }}

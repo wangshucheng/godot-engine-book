@@ -478,19 +478,19 @@ func load_from_json(path: String) -> Error:
 // Unity - 序列化
 using UnityEngine;
 
+// 保存到 JSON（顶层语句须放在类型声明之前）
+string json = JsonUtility.ToJson(playerData);
+File.WriteAllText(path, json);
+
+// 从 JSON 加载
+PlayerData data = JsonUtility.FromJson<PlayerData>(json);
+
 [System.Serializable]
 public class PlayerData {
     public string name;
     public int health;
     public float speed;
 }
-
-// 保存到 JSON
-string json = JsonUtility.ToJson(playerData);
-File.WriteAllText(path, json);
-
-// 从 JSON 加载
-PlayerData data = JsonUtility.FromJson<PlayerData>(json);
 ```
 
 ### 6.2 对比表

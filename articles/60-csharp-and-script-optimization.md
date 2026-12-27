@@ -396,11 +396,15 @@ for (int i = 0; i < 10000; i++) { /* ... */ }
 | C# → C# 回调 | `Callable.From(() => ...)` | **`bind` / `unbind` 在 C# 侧不支持**，用 lambda 闭包代替 |
 
 ```csharp
-// C# 里创建带参数的回调：C# 侧没有 bind，用闭包
-string playerName = "John Doe";
-Callable onGreet = Callable.From(() => SayHello(playerName));
+// 在类的方法内创建带参数的回调：C# 侧没有 bind，用 lambda 闭包捕获局部变量
+void SetupGreet()
+{
+    string playerName = "John Doe";
+    Callable onGreet = Callable.From(() => SayHello(playerName));
+    onGreet.Call();
+}
 
-private void SayHello(string name)
+void SayHello(string name)
 {
     GD.Print($"Hello {name}!");
 }
