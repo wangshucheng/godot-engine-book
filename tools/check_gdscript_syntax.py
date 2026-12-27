@@ -72,7 +72,7 @@ def is_script_level(code: str) -> bool:
         if raw[0] in " \t":
             continue
         st = raw.strip()
-        if st.startswith("extends ") or re.match(r"^class_name\s+[A-Za-z_]\w*", st):
+        if re.match(r"^extends(?:\s|$)", st) or re.match(r"^class_name\s+[A-Za-z_]\w*", st):
             return True
     return False
 
@@ -114,7 +114,7 @@ def strip_class_name_line(code: str) -> str:
     out = []
     done = False
     for raw in code.split("\n"):
-        if not done and raw.startswith("class_name "):
+        if not done and re.match(r"^class_name(?:[ \t]+|$)", raw):
             done = True
             continue
         out.append(raw)
@@ -185,13 +185,57 @@ def extract_gdshader_sources(articles=None, articles_dir: str = ARTICLES_DIR):
     return out
 
 
-CPP_INC_RE = re.compile(r'#include\s*[<"](godot_cpp/[^>"]+)[>"]')
+def strip_c_comments(code: str) -> str:
+    """剥除 C/C++ 的 // 与 /* */ 注释（保留字符串/字符字面量内容与所有换行、字符位置）。"""
+    out = []
+    i, n = 0, len(code)
+    while i < n:
+        ch = code[i]
+        nxt = code[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            out.extend("  ")
+            i += 2
+            while i < n and code[i] != "\n":
+                out.append(" ")
+                i += 1
+        elif ch == "/" and nxt == "*":
+            out.extend("  ")
+            i += 2
+            while i < n:
+                if code[i] == "*" and i + 1 < n and code[i + 1] == "/":
+                    out.extend("  ")
+                    i += 2
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+        elif ch in ('"', "'"):
+            q = ch
+            out.append(ch)
+            i += 1
+            while i < n:
+                if code[i] == "\\" and i + 1 < n:
+                    out.append(code[i])
+                    out.append(code[i + 1] if code[i + 1] != "\n" else "\n")
+                    i += 2
+                    continue
+                out.append(code[i])
+                i += 1
+                if code[i - 1] == q:
+                    break
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+CPP_INC_RE = re.compile(r'(?m)^[ \t]*#[ \t]*include[ \t]*[<"](godot_cpp/[^>"]+)[>"]')
 
 
 def find_bad_cpp_includes(code: str, valid_headers: set, filename: str = "?", fence_start: int = 1):
-    """返回 [(line_no, include_path)]，只检查 godot_cpp/ 前缀（引擎内建与自建模块头另行统计）。"""
+    """返回 [(line_no, include_path)]，只检查 godot_cpp/ 前缀；先剥注释、只认行首预处理 include。"""
     bad = []
-    for m in CPP_INC_RE.finditer(code):
+    clean = strip_c_comments(code)
+    for m in CPP_INC_RE.finditer(clean):
         inc = m.group(1)
         if inc not in valid_headers:
             line_no = fence_start + 1 + code[:m.start()].count("\n")
@@ -389,16 +433,39 @@ def _check_one_script(godot: str, proj_dir: str, rel: str, timeout: int = 60):
     return (not has_gdscript_errors(rc, out)), err_lines[:12]
 
 
+def class_name_conflict_results(script_blocks: list) -> list:
+    """检测脚本级块之间重复的非空 class_name：首个保留正常编译，后续重复块直接判失败并指明首个位置。"""
+    first_seen = {}
+    out = []
+    for b in script_blocks:
+        cn = b.get("class_name") or ""
+        if not cn:
+            continue
+        if cn in first_seen:
+            fb = first_seen[cn]
+            out.append({
+                "file": b["file"], "line": b["line"], "ok": False,
+                "errors": [f"重复的全局 class_name '{cn}'（与 {fb['file']}:{fb['line']} 冲突）"],
+                "extra": "class_name_conflict",
+            })
+        else:
+            first_seen[cn] = b
+    return out
+
+
 def run_gdscript_checks(godot: str, blocks: list, do_scripts: bool, do_fragments: bool, jobs: int):
     """在单个自动清理的临时工程里执行所选 GDScript 检查，返回 (script_res, fragment_res)。"""
     with tempfile.TemporaryDirectory(prefix="godot_gd_check_") as tmp:
         proj_dir = os.path.join(tmp, "proj")
         cn_first = _build_gd_project(proj_dir, blocks)
 
+        script_blocks = [b for b in blocks if b["script_level"]]
+        conflicts = class_name_conflict_results(script_blocks) if do_scripts else []
+        conflict_keys = {(r["file"], r["line"]) for r in conflicts}
         script_targets = []
         if do_scripts:
-            for b in blocks:
-                if not b["script_level"]:
+            for b in script_blocks:
+                if (b["file"], b["line"]) in conflict_keys:
                     continue
                 cn = b["class_name"]
                 if cn and cn_first.get(cn) == b["_idx"]:
@@ -444,7 +511,7 @@ def run_gdscript_checks(godot: str, blocks: list, do_scripts: bool, do_fragments
             results.sort(key=lambda r: (r["file"], r["line"]))
             return results
 
-        script_res = run_batch(script_targets) if script_targets else []
+        script_res = sorted((run_batch(script_targets) if script_targets else []) + conflicts, key=lambda r: (r["file"], r["line"]))
         frag_res = run_batch(fragment_targets) if fragment_targets else []
         return script_res, frag_res
 
@@ -509,9 +576,10 @@ def run_cpp_header_check(header_list_path: str, articles_dir: str = ARTICLES_DIR
     bad_items = []
     for fn, text in load_articles(articles_dir):
         for lang, code, start in split_blocks(text):
-            if "godot_cpp/" not in code:
+            clean_code = strip_c_comments(code)
+            if "godot_cpp/" not in clean_code:
                 continue
-            total_incs += len(CPP_INC_RE.findall(code))
+            total_incs += len(CPP_INC_RE.findall(clean_code))
             for ln, inc in find_bad_cpp_includes(code, valid, fn, start):
                 bad_items.append({"file": fn, "line": ln, "include": inc})
     distinct_bad = sorted({b["include"] for b in bad_items})
@@ -644,6 +712,37 @@ def run_selftest() -> int:
         cases.append(("godot --import 返回非零时按基础设施异常抛 RuntimeError 拒绝继续", import_raised, True))
     except Exception:
         cases.append(("godot --import 非零测试可执行", False, True))
+
+    def _try_bool(fn):
+        try:
+            return bool(fn())
+        except Exception:
+            return False
+
+    # Deferred minors 收口自检（M3/M4/M5）
+    cases.append(("M3 extends<TAB>Node 判为脚本级且不误判 extends_foo",
+                  _try_bool(lambda: is_script_level("extends\tNode\nvar a = 1\n") and not is_script_level("extends_foo = 1\n")), True))
+    cases.append(("M3 strip_class_name_line 剥除 class_name<TAB>Foo 行且保留其余内容",
+                  _try_bool(lambda: strip_class_name_line("class_name\tFooTabZ\nextends Node\n") == "extends Node\n"), True))
+
+    def _m4_ok():
+        blocks = [
+            {"file": "a.md", "line": 10, "class_name": "DupGlobalZ"},
+            {"file": "b.md", "line": 20, "class_name": "OtherZ"},
+            {"file": "c.md", "line": 30, "class_name": "DupGlobalZ"},
+        ]
+        cr = class_name_conflict_results(blocks)
+        clean = class_name_conflict_results(blocks[:2])
+        return (isinstance(cr, list) and len(cr) == 1 and cr[0]["ok"] is False
+                and cr[0]["file"] == "c.md" and "DupGlobalZ" in cr[0]["errors"][0] and "a.md" in cr[0]["errors"][0]
+                and clean == [])
+    cases.append(("M4 跨块重复顶层 class_name 产出明确失败结果（不静默剥除放行）", _try_bool(_m4_ok), True))
+
+    _vh1 = {"godot_cpp/classes/sprite2d.hpp"}
+    cases.append(("M5 C++ '# include'（# 后带空格）错误头路径仍被抓且行号正确",
+                  _try_bool(lambda: find_bad_cpp_includes("# include <godot_cpp/classes/not_a_header_tab1.hpp>\n", _vh1, "t.md", 20) == [(21, "godot_cpp/classes/not_a_header_tab1.hpp")]), True))
+    cases.append(("M5 C++ 注释里的 #include 不计入检查而真实坏 include 行号准确",
+                  _try_bool(lambda: find_bad_cpp_includes("// #include <godot_cpp/classes/bad_c1.hpp>\n/* #include <godot_cpp/classes/bad_c2.hpp> */\n#include <godot_cpp/classes/real_bad_c3.hpp>\n", _vh1, "t.md", 20) == [(23, "godot_cpp/classes/real_bad_c3.hpp")]), True))
 
     failures = 0
     for desc, got, exp in cases:
