@@ -64,7 +64,7 @@ python tools/verify_gdextension_build.py --selftest
 | `--script-blocks` | 把全库顶层 `class_name` 写入临时工程并 `--import` 生成全局类缓存，然后对每个脚本级块（列 0 有 `extends` 或 `class_name`，兼容 tab 分隔）跑 `godot --headless --check-only --script res://...`；跨块重复顶层 `class_name` 直接判冲突失败而非静默剥除 | **阻断**（`--strict`） |
 | `--shader-check` | 提取含 `shader_type ...;` 语句的 `glsl` 围栏与 `gdscript` 三引号内嵌着色器。默认在 `--headless` 下赋给 `ShaderMaterial` 触发 `ShaderLanguage` 编译；配合 `--rendering-driver` 时用真实后端驱动把材质挂到 `QuadMesh` 跑 4 帧，并断言 `get_video_adapter_name()` 非空、当前驱动与请求驱动一致以防 dummy RS 假回退；每个任务用独立工程子目录避免并发锁。OpenGL3 对 GLES3 不支持的 `compute`/`fog` 类型单列后端不支持跳过 | **阻断**（`--strict`） |
 | `--cpp-headers` | 先剥除 C++ 注释并匹配行首 `#include` / `# include` 预处理指令，核对所有 `#include <godot_cpp/...>` 是否存在于 1,150 个官方头文件清单内（注释里的示例 include 不计入） | **阻断**（`--strict`） |
-| `--cs-check` | 两部分：① 对非 Unity、含完整类声明的 `csharp` 块逐个建独立 `Godot.NET.Sdk/4.7.2` 工程 `dotnet build`（`net8.0`，`TreatWarningsAsErrors=true`）；② 用 .NET SDK 自带 `Microsoft.CodeAnalysis.CSharp`（Roslyn）对**全部** `csharp` 围栏（含 Unity 对照与片段）做编译器语法树解析。分类先剥 C# 注释/字符串，Unity 类块与纯 Unity API 片段（`GameObject`/`GraphicsSettings` 等标识）分开计数 | **阻断**（`--strict`） |
+| `--cs-check` | 两部分：① 对非 Unity、含完整类声明的 `csharp` 块逐个建独立 `Godot.NET.Sdk/4.7.2` 工程 `dotnet build`（`net8.0`，`TreatWarningsAsErrors=true`）；② 用 NuGet 固定版本 Roslyn 包 `Microsoft.CodeAnalysis.CSharp` `4.11.0`（不直接 `HintPath` 引用 SDK 自带 DLL，避免不同 SDK 补丁版本间 `System.Runtime` 程序集冲突）对**全部** `csharp` 围栏（含 Unity 对照与片段）做编译器语法树解析。分类先剥 C# 注释/字符串，Unity 类块与纯 Unity API 片段（`GameObject`/`GraphicsSettings` 等标识）分开计数 | **阻断**（`--strict`） |
 | `--signal-runtime` | 用真实 Godot 运行 8 个信号发射探针：3 个正确 `.emit`/`emit_signal` 断言监听器收到实参且输出 `SIG_CALLBACK_OK`、无 `ERROR:`；5 个错误个数/错误类型/不存在信号断言触发引擎运行期 `ERROR` 信号报错文本（不按进程退出码判，因为回调参数错 Godot 进程 rc 仍为 `0`） | **阻断**（`--strict`） |
 | `--wrap-fragments` | 非脚本级教学片段按确定性规则包装（首句为声明类语句 → `extends Node` 类体；其余 → `extends Node` 的 `_fragment_check()` 函数体并加 4 空格缩进）后试编译 | **不阻断**（CI 不加 `--strict`，仅出统计报告） |
 
@@ -89,7 +89,7 @@ python tools/verify_gdextension_build.py --selftest
 | 信号运行期契约 | **8 / 8 探针符合预期**（3 个正确投递、5 个错误实参/未知信号） | `--signal-runtime` 阻断门禁：正确调用断言回调收到实参；错误个数/类型/不存在信号断言捕获引擎 `ERROR` 运行期报错文本（进程 rc 为 0 不能只看 rc） |
 | C++ `godot_cpp` 头路径 | 书内 **41 处** `godot_cpp/` `#include`，**0 处非法**（23 个不同头路径） | 有效清单 **1,150** 个头（72 个 git 静态头 + 按官方 `binding_generator.py` 规则从 `extension_api-4-7.json` 生成的类/内建类型头） |
 | C# `dotnet build` | **6 / 6 通过**（0 错误、0 警告，警告视为错误） | `csharp` 围栏共 **18** 个：Unity 对照 **10** 个（含 `using UnityEngine...;` 或继承 `MonoBehaviour` 类块 **5** + 纯 Unity API 片段 **5**）、非 Unity 非完整教学片段 **2**、完整非 Unity 类 **6** 个逐块独立工程编译 |
-| C# Roslyn 语法树解析 | **18 / 18 通过编译器语法解析**（0 语法错误） | `--cs-check` 内含阻断：用 .NET SDK 自带 `Microsoft.CodeAnalysis.CSharp` 解析全部 18 个围栏（含 Unity 对照与片段）。上线首轮曾抓出并修正书内 2 处真实语法错误（`09` 顶层语句写在类声明后 `CS8803`、`60` 顶层局部函数带 `private` `CS0106`，并把闭包捕获局部变量放进方法体消除字段初始化器 `CS0236`） |
+| C# Roslyn 语法树解析 | **18 / 18 通过编译器语法解析**（0 语法错误） | `--cs-check` 内含阻断：用 NuGet 固定包 `Microsoft.CodeAnalysis.CSharp` `4.11.0`（跨 SDK 补丁版本依赖一致）解析全部 18 个围栏（含 Unity 对照与片段）。上线首轮曾抓出并修正书内 2 处真实语法错误（`09` 顶层语句写在类声明后 `CS8803`、`60` 顶层局部函数带 `private` `CS0106`，并把闭包捕获局部变量放进方法体消除字段初始化器 `CS0236`） |
 | GDExtension SCons 全量构建与加载冒烟 | **第 69 篇最终自包含示例（Summator + MotionSprite）完整编译链接并在 Godot 中运行断言通过** | `verify_gdextension_build.py` 阻断门禁：godot-cpp 固定 `10.0.1-stable`（commit `7d69bf`）`api_version=4.7` 编译静态库，书内 `SConstruct`/`gdextension` 原样链接 `.so`，`GDExtensionManager.load_extension` 加载后断言方法、属性、引擎帧驱动位移与 `position_changed` 信号实参投递；本机 WSL 实测冷构建 357.6s、热增量 8.21s + 1.3s 冒烟通过 |
 
 ### 真实编译检查的诚实边界（必读，不虚报）

@@ -653,14 +653,17 @@ def run_shader_checks(godot: str, sources: list, jobs: int, rendering_driver: st
                 if timed_out:
                     return {"file": s["file"], "line": s["line"], "origin": s["origin"], "ok": False,
                             "adapter": "", "errors": ["真实 RHI 着色器检查超时"]}
-                err_lines = [l for l in out.split("\n") if any(m in l for m in SHADER_ERROR_MARKERS)
-                             or "RHI_DEVICE_FALLBACK" in l or "SCRIPT ERROR" in l]
                 ok = judge_shader_rhi_output(rc, out)
                 ad_line = next((l.split("=", 1)[1].strip() for l in out.split("\n") if l.startswith("RHI_DEVICE=")), "")
-                if not ok and not err_lines:
-                    err_lines = [l for l in out.split("\n") if l.strip()][-6:]
+                if not ok:
+                    all_lines = [l for l in out.split("\n") if l.strip()]
+                    key_lines = [l for l in all_lines if ("RHI_DEVICE" in l or "RHI_DRIVER" in l or "ERROR" in l
+                                                         or "Vulkan" in l or "fallback" in l.lower() or "surface" in l.lower())]
+                    err_lines = key_lines[:18] if key_lines else all_lines[-10:]
+                else:
+                    err_lines = []
                 return {"file": s["file"], "line": s["line"], "origin": s["origin"], "ok": ok,
-                        "adapter": ad_line, "errors": err_lines[:12]}
+                        "adapter": ad_line, "errors": err_lines[:18]}
             cmd = [godot, "--headless", "--path", pdir, "--script", "res://runner.gd", "--", rel]
             rc, out, timed_out = _run_cmd(cmd, timeout=90)
             if timed_out:
@@ -744,39 +747,16 @@ def run_signal_runtime_checks(godot: str):
         return results
 
 
-def _find_roslyn_bincore(dotnet_bin: str) -> str:
-    real_dotnet = os.path.realpath(dotnet_bin)
-    root = os.path.dirname(real_dotnet)
-    rc, out, _ = _run_cmd([dotnet_bin, "--version"], timeout=30)
-    if rc != 0:
-        return ""
-    ver = out.strip().splitlines()[-1].strip() if out.strip() else ""
-    cand = os.path.join(root, "sdk", ver, "Roslyn", "bincore")
-    if os.path.isfile(os.path.join(cand, "Microsoft.CodeAnalysis.CSharp.dll")):
-        return cand
-    sdk_dir = os.path.join(root, "sdk")
-    if os.path.isdir(sdk_dir):
-        for v in sorted(os.listdir(sdk_dir), reverse=True):
-            b2 = os.path.join(sdk_dir, v, "Roslyn", "bincore")
-            if os.path.isfile(os.path.join(b2, "Microsoft.CodeAnalysis.CSharp.dll")):
-                return b2
-    return ""
-
-
 def run_cs_syntax_checks(cs_blocks: list, dotnet_bin: str):
-    """用 .NET SDK 自带 Roslyn（Microsoft.CodeAnalysis.CSharp）对全部 C# 块做真实编译器语法树解析。"""
+    """用 NuGet 固定版本 Roslyn（Microsoft.CodeAnalysis.CSharp 4.11.0）对全部 C# 块做编译器语法树解析。"""
     if not cs_blocks:
         return []
-    bincore = _find_roslyn_bincore(dotnet_bin)
-    if not bincore:
-        raise RuntimeError("未找到 .NET SDK 自带 Roslyn bincore（Microsoft.CodeAnalysis.CSharp.dll）")
 
     with tempfile.TemporaryDirectory(prefix="godot_cs_syntax_") as tmp:
         tool_dir = os.path.join(tmp, "tool")
         in_dir = os.path.join(tmp, "inputs")
         os.makedirs(tool_dir, exist_ok=True)
         os.makedirs(in_dir, exist_ok=True)
-        rdir_xml = bincore.replace("&", "&amp;")
         csproj = (
             '<Project Sdk="Microsoft.NET.Sdk">\n'
             '  <PropertyGroup>\n'
@@ -786,8 +766,7 @@ def run_cs_syntax_checks(cs_blocks: list, dotnet_bin: str):
             '    <ImplicitUsings>enable</ImplicitUsings>\n'
             '  </PropertyGroup>\n'
             '  <ItemGroup>\n'
-            f'    <Reference Include="Microsoft.CodeAnalysis"><HintPath>{rdir_xml}/Microsoft.CodeAnalysis.dll</HintPath></Reference>\n'
-            f'    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>{rdir_xml}/Microsoft.CodeAnalysis.CSharp.dll</HintPath></Reference>\n'
+            '    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.11.0" />\n'
             '  </ItemGroup>\n'
             '</Project>\n'
         )
@@ -1224,7 +1203,7 @@ def main() -> int:
                 syn_res = run_cs_syntax_checks(cs_all, dotnet_bin)
                 syn_ok = sum(1 for r in syn_res if r["ok"])
                 report_lines.append(
-                    f"[C# Roslyn 语法解析] 用 .NET SDK 自带 Microsoft.CodeAnalysis.CSharp 对全部 C# 围栏 "
+                    f"[C# Roslyn 语法解析] 用 Roslyn Microsoft.CodeAnalysis.CSharp 4.11.0（NuGet 固定包）对全部 C# 围栏 "
                     f"（含 Unity 对照与教学片段）做编译器语法树解析：通过 {syn_ok}/{len(syn_res)}，失败 {len(syn_res) - syn_ok}。")
                 report_lines += _format_block_failures("C# 语法解析失败明细：", syn_res)
                 failures += len(syn_res) - syn_ok
